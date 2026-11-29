@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Clock3, Copy, CreditCard, ListChecks, WalletCards, Wifi, Zap } from "lucide-react";
+import { ChevronRight, Clock3, Copy, CreditCard, ListChecks, PauseCircle, WalletCards, Wifi, Zap } from "lucide-react";
 import { toast } from "sonner";
 import UnpaidOrderActions from "@/components/shop/UnpaidOrderActions";
 import { attachPartnerToOrder } from "@/lib/partners";
@@ -146,6 +146,11 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
   const [networkRows, setNetworkRows] = useState<Phase1NetworkRow[]>([]);
   const [productsLoading, setProductsLoading] = useState(false);
   const [productsError, setProductsError] = useState<string | null>(null);
+  // The live catalogue has answered for this opening (the snapshot rows all read "Checking availability…" until then).
+  const [liveReady, setLiveReady] = useState(false);
+  // A bundle tapped elsewhere (home board, store card) that turns out to be paused: say so on the network menu instead
+  // of waiting for it for ever (29 Nov 2026: MTN was paused and the sheet only span).
+  const [pausedPick, setPausedPick] = useState<{ network: string; size: string; reason: string } | null>(null);
   const [phone, setPhone] = useState(profile.phone);
   const [guestEmail, setGuestEmail] = useState(profile.email);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("wallet");
@@ -160,7 +165,7 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
   const [promoDeclined, setPromoDeclined] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    setStep("network"); setNetwork(null); setBundle(null); setPhone(profile.phone);
+    setStep("network"); setNetwork(null); setBundle(null); setPhone(profile.phone); setPausedPick(null);
     setGuestEmail(user?.email ?? profile.email); setPaymentMethod("wallet");
     setGuestPromoToken(null); setPromoDeclined(new Set());
     // Opening the shop is a new-checkout choice. Recover an unpaid order only
@@ -172,13 +177,14 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
 
   useEffect(() => {
     let mounted = true;
-    if (!open) return;
+    if (!open) { setLiveReady(false); return; }
     void loadPhase1Networks().then((r) => setNetworkRows(r.data));
     void loadPhase1Products().then((result) => {
       if (!mounted) return;
       if (result.data.length) { setProducts(result.data); setProductsError(null); }
       else setProducts((have) => { if (have.length) return have; setProductsError(result.error ? "Bundles are temporarily unavailable. Please try again." : "No data bundles are available right now."); return have; });
       setProductsLoading(false);
+      setLiveReady(true);
     });
     if (isAuthenticated) void refreshPending();
     return () => { mounted = false; };
@@ -194,14 +200,20 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
     if (products.length === 0) return;
     const chosenNetwork = NETWORKS.find((n) => n.id === preselect.networkId);
     const chosenBundle = bundlesFor(preselect.networkId).find((b) => b.id === preselect.productCode);
-    if (!chosenNetwork || !chosenBundle) return;
-    if (chosenBundle.unavailable) { setStep("network"); setNetwork(null); setBundle(null); return; }
+    if (!chosenNetwork || !chosenBundle) { if (liveReady) setPausedPick({ network: chosenNetwork?.name ?? "That", size: "bundle", reason: "It is not on sale right now." }); return; }
+    if (chosenBundle.unavailable) {
+      setStep("network"); setNetwork(null); setBundle(null);
+      // Only the live answer decides; the snapshot marks every bundle "Checking availability…" until it arrives.
+      if (liveReady) setPausedPick({ network: chosenNetwork.name, size: chosenBundle.size, reason: chosenBundle.unavailable });
+      return;
+    }
+    setPausedPick(null);
     setNetwork(chosenNetwork);
     setBundle(chosenBundle);
     if (preselect.campaign) setPhone(preselect.campaign.phone);
     setStep("phone");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, preselect, products]);
+  }, [open, preselect, products, liveReady]);
 
   const digits = phone.replace(/\D/g, "");
   const phoneValid = digits.length === 10 && digits.startsWith("0");
@@ -447,10 +459,11 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
   }, [activeOrder, bundle, digits, guestEmail, isAuthenticated, network]);
 
   // A preselected bundle (store card, giveaway) lands straight on its own step; never flash the menu while it settles.
-  const settling = open && preselect?.kind === "bundle" && step === "network" && !network && !unpaidReference;
+  const settling = open && preselect?.kind === "bundle" && step === "network" && !network && !unpaidReference && !pausedPick;
   return <Modal open={open} onClose={onClose} label="Buy data">
     {settling && <div className="flex min-h-[220px] items-center justify-center px-5 py-10"><div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-label="Loading" /></div>}
     {!settling && step === "network" && <><FlowHeader title="Buy data" subtitle="Choose what you want to do" onClose={onClose} /><div className="space-y-2.5 px-5 pb-6 pt-4">
+      {pausedPick && <div className="flex gap-3 rounded-xl border border-amber/30 bg-amber/[0.08] p-3.5" role="status"><PauseCircle size={18} className="mt-0.5 shrink-0 text-amber" /><div className="min-w-0"><p className="text-[13.5px] font-semibold text-foreground">{pausedPick.network} {pausedPick.size} is paused for now</p><p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{pausedPick.reason === "Checking availability…" ? "Please check back soon." : pausedPick.reason} You can choose another network below.</p></div></div>}
       {productsLoading && <p className="px-1 pb-2 text-[12px] text-faint-foreground">Loading available bundles...</p>}
       {productsError && <p className="rounded-xl border border-danger/20 bg-danger/[0.08] p-3 text-xs text-ink-rose">{productsError}</p>}
       {!productsError && NETWORKS.map((n) => { const row = networkRows.find((x) => x.code === n.id); const paused = row?.is_paused ? (row.pause_reason ?? "Currently unavailable. Please try again later.") : null; return <SelectRow key={n.id} disabled={Boolean(paused)} onClick={() => { setNetwork(n); setBundle(null); setStep("bundle"); }} leading={<NetLogo network={n} />} title={n.name} subtitle={paused ?? "Data bundles"} trailing={paused ? <span className="text-[11px] font-semibold text-amber">Unavailable</span> : <ChevronRight size={18} className="text-faint-foreground" />} />; })}

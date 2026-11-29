@@ -208,6 +208,16 @@
 .board-row:disabled { opacity: 0.45; cursor: not-allowed; }
 .board-row:disabled .board-price { color: hsl(var(--muted-foreground)); }
 .board-row:hover, .board-row:focus-visible { background: rgb(var(--veil) / 0.045); outline: none; }
+/* A paused network (29 Nov 2026): why, and the networks still selling, at the top of its list. */
+.board-paused { display: flex; gap: 12px; align-items: flex-start; padding: 14px 18px; background: #fff6e3; border-bottom: 1px solid #f3dfb3; text-align: left; }
+.board-paused__icon { flex-shrink: 0; margin-top: 1px; color: #b45309; }
+.board-paused__title { font-family: var(--font-display); font-weight: 800; font-size: 15px; line-height: 1.3; color: #5b3a06; }
+.board-paused__why { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: #7a5a1e; }
+.board-paused__alt { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: #5b3a06; }
+.board-paused__alt > span { margin-right: 2px; }
+.board-paused__go { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: #fff; border: 1px solid #ecd9ad; font-weight: 700; font-size: 12.5px; color: #1f2a24; }
+.board-paused__go .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--net); }
+.board-paused__go:hover { border-color: #d9b866; }
 .board-size { font-family: var(--font-display); font-weight: 760; font-size: 22px; letter-spacing: -0.02em; color: var(--text); }
 .board-meta { font-size: 12.5px; color: hsl(var(--faint-foreground)); margin-top: 1px; }
 .board-price { font-family: var(--font-display); font-weight: 760; font-size: 21px; letter-spacing: -0.01em; color: var(--gold); font-variant-numeric: tabular-nums; }

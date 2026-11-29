@@ -20,6 +20,8 @@ export interface LiveBundle {
   /** What an agent pays for the same bundle; null when the catalogue has no agent price for it. */
   agentPrice: number | null;
   paused: boolean;
+  /** Why it is paused (the network's or the bundle's own reason), when it is. */
+  pauseReason?: string | null;
 }
 
 /** "500MB" and "1.5GB" both appear as labels, so parse rather than assume GB. */
@@ -44,6 +46,7 @@ function toBundle(product: Phase1Product): LiveBundle {
     capacityGb: capacityFrom(product),
     agentPrice: product.agent_price != null && Number(product.agent_price) > 0 ? Number(product.agent_price) : null,
     paused: Boolean(product.is_paused),
+    pauseReason: product.is_paused ? (product.pause_reason ?? null) : null,
   };
 }
 
@@ -67,6 +70,9 @@ export function useLiveBundles() {
     at: SNAPSHOT_BUNDLES.at.map(b => ({ ...b, paused: true })),
   }));
   const [loading, setLoading] = useState(false);
+  // True once the live catalogue has answered: before that every snapshot row counts as paused only because it is
+  // not confirmed yet, so nothing may say "paused" until this is set.
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,11 +81,11 @@ export function useLiveBundles() {
       const { data, error: loadError } = await loadPhase1Products();
       if (cancelled) return;
       if (loadError) setError(loadError);
-      else if (data.length) setByNetwork(group(data));
+      else if (data.length) { setByNetwork(group(data)); setReady(true); }
       setLoading(false);
     })();
     return () => { cancelled = true; };
   }, []);
 
-  return { byNetwork, loading, error };
+  return { byNetwork, loading, error, ready };
 }
