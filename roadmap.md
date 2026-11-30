@@ -1,5 +1,11 @@
 # Roadmap
 
+## MTN return text campaign
+- [x] Count unique past main-site buyers across the full data and service order history, excluding store customers, agents, admins, API buyers and recorded opt-outs: 1,232 unique buyer contacts (30 Nov snapshot; recount before release).
+- [x] Prepare a short one-segment message without wording previously blocked by phone networks; audience and queue-safety findings saved in docs/mtn-return-sms.md. No live writes or texts sent.
+- [ ] Test the exact message on approved internal numbers and confirm actual delivery before customer sending — awaiting confirmation MTN is available.
+- [ ] Schedule through the existing held text queue at one customer per minute in Ghana daytime, with deduplication and no interference with other messages — awaiting the owner's start time and confirmation MTN is available.
+
 ## MTN maintenance updates and notice switch
 - [x] Add a prominent WhatsApp-channel invitation to the main-site MTN maintenance banner and shop panel, using the existing official channel link.
 - [x] Add matching store-safe notices that use each store's own WhatsApp link, never the DataYego name or channel.
