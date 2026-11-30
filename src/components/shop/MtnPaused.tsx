@@ -1,9 +1,31 @@
 import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { Wrench, ShieldCheck, ArrowRight, ArrowUpRight, MessageCircle } from "lucide-react";
 import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 import { WHATSAPP_CHANNEL_URL } from "@/lib/site";
 
 export const MTN_BACK_BY = "1 December 2026";
+/** MTN reopens by itself at this moment (midnight Ghana time); a one-off database job unpauses it. */
+export const MTN_BACK_AT = Date.parse("2026-12-01T00:00:00Z");
+
+/** Live countdown to MTN reopening. Wording names no one, so stores can use it too. */
+export function MtnCountdown({ className = "" }: { className?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const left = MTN_BACK_AT - now;
+  if (left < -6 * 3600_000) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const s = Math.max(0, Math.floor(left / 1000));
+  const parts = [[Math.floor(s / 3600), "hr"], [Math.floor((s % 3600) / 60), "min"], [s % 60, "sec"]] as const;
+  return (
+    <div className={`mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl bg-black/80 px-3 py-2 text-white ${className}`} role="timer" aria-live="off">
+      <span className="text-[12px] font-bold uppercase tracking-wide">{left > 0 ? "MTN opens at 12:00 a.m. in" : "MTN is opening now"}</span>
+      {left > 0 && parts.map(([v, u]) => (
+        <span key={u} className="font-mono text-[18px] font-extrabold tabular-nums">{pad(v)}<small className="ml-0.5 text-[11px] font-semibold opacity-80">{u}</small></span>
+      ))}
+    </div>
+  );
+}
 
 /** The special portal-maintenance notice under the header on every main-site page. */
 export function MtnPauseBanner() {
@@ -17,6 +39,7 @@ export function MtnPauseBanner() {
           <p className="yg-mtnbar__tag">MTN service update</p>
           <h2 id="mtn-whatsapp-title">Be the first to know when MTN is back</h2>
           <p>New MTN orders are paused during portal maintenance (until about {MTN_BACK_BY}). Join our free WhatsApp channel and we’ll post there as soon as ordering opens again.</p>
+          <MtnCountdown />
         </div>
         <a href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noreferrer" className="yg-mtnbar__cta">Join WhatsApp channel <ArrowUpRight size={17} /></a>
       </div>

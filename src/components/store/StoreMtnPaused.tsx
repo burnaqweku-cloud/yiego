@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Wrench, ShieldCheck, MessageCircle, ArrowUpRight } from "lucide-react";
 import { useMtnMaintenance } from "@/hooks/useMtnPaused";
-import { MTN_BACK_BY } from "@/components/shop/MtnPaused";
+import { MTN_BACK_BY, MtnCountdown } from "@/components/shop/MtnPaused";
 import { useStore } from "@/components/store/StoreShell";
 
 /* Store versions of the MTN pause notice: in the store's own voice, never our name, channel or prices. A store's
@@ -19,6 +19,7 @@ export function StoreMtnBanner() {
           <p className="yg-mtnbar__tag">MTN service update</p>
           <h2>{whatsapp ? "Want to know when MTN is back?" : "MTN orders are paused for now"}</h2>
           <p>{whatsapp ? `Follow ${store.store_name} on WhatsApp for the first update when MTN ordering opens again.` : `New MTN orders are paused during portal maintenance (until about ${MTN_BACK_BY}).`}</p>
+          <MtnCountdown />
         </div>
         {whatsapp && <a href={whatsapp} target="_blank" rel="noreferrer" className="yg-mtnbar__cta">Get updates on WhatsApp <ArrowUpRight size={17} /></a>}
       </div>
