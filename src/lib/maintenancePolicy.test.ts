@@ -15,6 +15,7 @@ describe("maintenance rules", () => {
   it("allows order tracking and already-paid reconciliation", () => {
     for (const fn of ["track-order", "reconcile-guest-order", "verify-wallet-deposit"]) expect(maintenanceBlocksRequest(`/functions/v1/${fn}`, "POST")).toBe(false);
     expect(maintenanceBlocksRequest("/rest/v1/rpc/track_by_phone", "POST")).toBe(false);
+    expect(maintenanceBlocksRequest("/rest/v1/rpc/public_mtn_maintenance_enabled", "POST")).toBe(false);
     expect(maintenanceBlocksRequest("/functions/v1/order-payment-action", "POST", { action: "list_pending" })).toBe(false);
   });
   it("allows sign-in, sign-out, account reads and order-history reads", () => {

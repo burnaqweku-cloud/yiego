@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, Clipboard, RefreshCw, Timer } from "lucide-react";
+import { Activity, AlertTriangle, Clipboard, MessageCircle, RefreshCw, Timer } from "lucide-react";
 import { toast } from "sonner";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import { Panel, Pill } from "@/components/admin/ui";
 import { formatAdminDate } from "@/lib/admin-data";
-import { loadClientErrors, loadDeliverySpeedRule, loadLatestDeliveryRule, loadOpsStatus, PROCESSING_DELAY_NOTE, setDeliverySpeedRule, setLatestDeliveryRule, setProcessingDelay, type ClientError, type DeliverySpeedRule, type LatestDeliveryRule, type OpsStatus } from "@/lib/ops-status";
+import { loadClientErrors, loadDeliverySpeedRule, loadLatestDeliveryRule, loadMtnMaintenanceRule, loadOpsStatus, PROCESSING_DELAY_NOTE, setDeliverySpeedRule, setLatestDeliveryRule, setMtnMaintenanceRule, setProcessingDelay, type ClientError, type DeliverySpeedRule, type LatestDeliveryRule, type MtnMaintenanceRule, type OpsStatus } from "@/lib/ops-status";
 
 /* Team-wide switches that change what we tell customers. Today: the processing-delay apology. */
 const BASE = "Hello, payment for your DataYego order YG-XXXXXXXXXX has been confirmed and your data order is still being processed.";
@@ -18,7 +18,9 @@ export default function AdminStatus() {
   const [ruleBusy, setRuleBusy] = useState(false);
   const [speed, setSpeed] = useState<DeliverySpeedRule | null>(null);
   const [speedBusy, setSpeedBusy] = useState(false);
-  useEffect(() => { void loadOpsStatus().then(setS); void loadLatestDeliveryRule().then(setRule); void loadDeliverySpeedRule().then(setSpeed); }, []);
+  const [mtnNotice, setMtnNotice] = useState<MtnMaintenanceRule | null>(null);
+  const [mtnNoticeBusy, setMtnNoticeBusy] = useState(false);
+  useEffect(() => { void loadOpsStatus().then(setS); void loadLatestDeliveryRule().then(setRule); void loadDeliverySpeedRule().then(setSpeed); void loadMtnMaintenanceRule().then(setMtnNotice); }, []);
   const toggleSpeed = async () => {
     if (!speed || speedBusy) return;
     const next = !speed.enabled;
@@ -28,6 +30,16 @@ export default function AdminStatus() {
     if (err) return toast.error(err.includes("admin_required") ? "Only the master admin can change this." : "Couldn't change it. Try again.");
     setSpeed(await loadDeliverySpeedRule());
     toast.success(next ? "Delivery speed is showing again." : "Delivery speed is now hidden everywhere.");
+  };
+  const toggleMtnNotice = async () => {
+    if (!mtnNotice || mtnNoticeBusy) return;
+    const next = !mtnNotice.enabled;
+    setMtnNoticeBusy(true);
+    const err = await setMtnMaintenanceRule(next);
+    setMtnNoticeBusy(false);
+    if (err) return toast.error(err.includes("admin_required") ? "Only the master admin can change this." : "Couldn't change it. Try again.");
+    setMtnNotice(await loadMtnMaintenanceRule());
+    toast.success(next ? "The MTN maintenance notice and WhatsApp invitation are showing." : "The special MTN maintenance notice is off. MTN purchase availability is unchanged.");
   };
   const chooseRule = async (always: boolean) => {
     if (!rule || ruleBusy || rule.always === always) return;
@@ -55,6 +67,26 @@ export default function AdminStatus() {
   return (
     <div className="space-y-6">
       <AdminPageHeader title="Status" description="Team-wide switches that change what we tell customers. A change applies to every admin straight away." />
+      <Panel title="MTN maintenance notice" icon={MessageCircle} action={mtnNotice ? <Pill tone={mtnNotice.enabled ? "warn" : "muted"}>{mtnNotice.enabled ? "On" : "Off"}</Pill> : null}>
+        <div className="flex items-start justify-between gap-4">
+          <p className="max-w-[64ch] text-[13px] leading-relaxed text-muted-foreground">
+            The special portal-maintenance banner, WhatsApp invitation and MTN shop panel on our site and in agent stores. Off hides those special notices and returns the shop to its ordinary paused-bundle display. <b className="text-foreground">This never turns MTN buying on or off</b>; your usual MTN purchase pause stays exactly as it is. Visitors see the change within a minute.
+          </p>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mtnNotice?.enabled ?? true}
+            aria-label="MTN maintenance notice"
+            disabled={!mtnNotice || mtnNoticeBusy}
+            onClick={() => void toggleMtnNotice()}
+            className={`relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${mtnNotice?.enabled ? "bg-primary" : "bg-foreground/20"}`}
+          >
+            <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${mtnNotice?.enabled ? "translate-x-6" : "translate-x-1"}`} />
+          </button>
+        </div>
+        {mtnNotice?.updated_at && <p className="mt-3 text-[12px] text-faint-foreground">Last changed {formatAdminDate(mtnNotice.updated_at)}{mtnNotice.updated_by ? ` by ${mtnNotice.updated_by}` : ""}</p>}
+      </Panel>
+
       <Panel title="Processing delay" icon={Activity} action={s ? <Pill tone={on ? "warn" : "muted"}>{on ? "On" : "Off"}</Pill> : null}>
         <div className="flex items-start justify-between gap-4">
           <p className="max-w-[60ch] text-[13px] leading-relaxed text-muted-foreground">

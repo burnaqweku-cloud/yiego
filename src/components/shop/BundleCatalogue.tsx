@@ -18,7 +18,7 @@ import MtnCheckInfoSheet from "@/components/mtn/MtnCheckInfoSheet";
 import { useAuth } from "@/store/auth-context";
 import { usePromoPrices } from "@/lib/promotions";
 import { MtnPausedPanel } from "@/components/shop/MtnPaused";
-import { mtnAllPaused } from "@/hooks/useMtnPaused";
+import { mtnAllPaused, useMtnMaintenance } from "@/hooks/useMtnPaused";
 
 /**
  * The shop floor: every live bundle, on the page itself.
@@ -205,6 +205,7 @@ export default function BundleCatalogue({ onNetwork }: { onNetwork?: (network: s
   const state: LoadState = productsState;
   // The snapshot starts every bundle as "Checking availability…"; only the live list can say MTN is off.
   const mtnOff = useMemo(() => !products.some((p) => p.pause_reason === "Checking availability…") && mtnAllPaused(products), [products]);
+  const mtnNotice = useMtnMaintenance();
 
   // Promotion link visitors see the promotion price as the bundle price, nothing else changes.
   const { user } = useAuth();
@@ -375,7 +376,7 @@ export default function BundleCatalogue({ onNetwork }: { onNetwork?: (network: s
                         </>)}
                       </h3>
                     </div>
-                    {group.network.name === "MTN" && mtnOff ? (
+                    {group.network.name === "MTN" && mtnOff && mtnNotice ? (
                       <MtnPausedPanel onOther={() => setFilter("telecel")} />
                     ) : (<>
                     {group.network.name === "MTN" && (

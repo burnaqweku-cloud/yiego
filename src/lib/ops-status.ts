@@ -1,4 +1,5 @@
 import { adminDatabase } from "@/lib/admin-data";
+import { invalidate } from "@/lib/requestCache";
 
 /* Admin → Operations → Status. Team-wide switches stored in site_settings 'ops_status'. */
 export const PROCESSING_DELAY_NOTE = "We apologise for the delay. Data deliveries are currently slower than usual across the networks, so this is not only on our side. Your money and your data are safe, and your bundle will be delivered as soon as processing is complete.";
@@ -44,6 +45,20 @@ export async function loadDeliverySpeedRule(): Promise<DeliverySpeedRule | null>
 }
 export async function setDeliverySpeedRule(enabled: boolean): Promise<string | null> {
   const { error } = await rpc("admin_set_delivery_speed_rule", { p_enabled: enabled });
+  return error ? error.message : null;
+}
+
+/* The special MTN portal-maintenance banner, WhatsApp invitation and shop panels. This never changes whether MTN
+   can be bought: the ordinary network pause still controls that. Only the master admin can change the notice. */
+export interface MtnMaintenanceRule { enabled: boolean; updated_at: string | null; updated_by: string | null }
+export async function loadMtnMaintenanceRule(): Promise<MtnMaintenanceRule | null> {
+  const { data, error } = await rpc("admin_mtn_maintenance_rule");
+  if (error || !data) return null;
+  return { enabled: data.enabled !== false, updated_at: data.updated_at ?? null, updated_by: data.updated_by ?? null };
+}
+export async function setMtnMaintenanceRule(enabled: boolean): Promise<string | null> {
+  const { error } = await rpc("admin_set_mtn_maintenance_rule", { p_enabled: enabled });
+  if (!error) invalidate("public:mtn-maintenance");
   return error ? error.message : null;
 }
 

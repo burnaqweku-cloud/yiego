@@ -1,5 +1,12 @@
 # Roadmap
 
+## MTN maintenance updates and notice switch
+- [x] Add a prominent WhatsApp-channel invitation to the main-site MTN maintenance banner and shop panel, using the existing official channel link.
+- [x] Add matching store-safe notices that use each store's own WhatsApp link, never the DataYego name or channel.
+- [x] Build a separate master-admin MTN maintenance notice switch; Off hides the special banner/panels without changing MTN purchase availability.
+- [x] Run focused tests and phone-browser checks for the main site and Oscaria's store, including On/Off states and ordinary paused MTN bundles; typecheck and latest preview build pass.
+- [ ] Apply and verify the public/admin setting functions on the active external database, then test the signed-in master-admin save — waiting for a fresh external-database access token in Project Settings → Secrets; no live SQL has run.
+
 ## Delivery-speed switch live activation
 - [x] Older delivery-progress panel in checkout, order history and tracking obeys Off; figures stay hidden until the switch loads. All 53 focused tests pass; phone browser with controlled switch replies verifies tracking On → Off (no supplier reads when off) and shop speed claims hidden. These latest screen changes await publishing.
 - [x] Apply the saved delivery-speed SQL to the active external database; verify on/off feed and admin readback in a rolled-back transaction, anonymous grants denied, and non-admin calls rejected. Current setting remains on, unchanged.

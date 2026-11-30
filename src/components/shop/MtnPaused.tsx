@@ -1,23 +1,31 @@
 import { Link } from "react-router-dom";
-import { Wrench, ShieldCheck, ArrowRight } from "lucide-react";
-import { useMtnPaused } from "@/hooks/useMtnPaused";
+import { Wrench, ShieldCheck, ArrowRight, ArrowUpRight, MessageCircle } from "lucide-react";
+import { useMtnMaintenance } from "@/hooks/useMtnPaused";
+import { WHATSAPP_CHANNEL_URL } from "@/lib/site";
 
 export const MTN_BACK_BY = "1 December 2026";
 
-/** Thin strip under the header on every page of the main site while MTN is switched off. */
+/** The special portal-maintenance notice under the header on every main-site page. */
 export function MtnPauseBanner() {
-  const paused = useMtnPaused();
-  if (!paused) return null;
+  const show = useMtnMaintenance();
+  if (!show) return null;
   return (
-    <div className="yg-mtnbar" role="status">
-      <span className="yg-mtnbar__dot" aria-hidden="true" />
-      <p><b>MTN orders are paused</b> while MTN carries out portal maintenance (until about {MTN_BACK_BY}). Telecel and AirtelTigo are working normally.</p>
-      <Link to="/shop" className="yg-mtnbar__link">Shop <ArrowRight size={13} /></Link>
-    </div>
+    <section className="yg-mtnbar" aria-labelledby="mtn-whatsapp-title">
+      <div className="yg-mtnbar__inner">
+        <span className="yg-mtnbar__icon" aria-hidden="true"><MessageCircle size={27} strokeWidth={2.2} /></span>
+        <div className="yg-mtnbar__copy">
+          <p className="yg-mtnbar__tag">MTN service update</p>
+          <h2 id="mtn-whatsapp-title">Be the first to know when MTN is back</h2>
+          <p>New MTN orders are paused during portal maintenance (until about {MTN_BACK_BY}). Join our free WhatsApp channel and we’ll post there as soon as ordering opens again.</p>
+        </div>
+        <a href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noreferrer" className="yg-mtnbar__cta">Join WhatsApp channel <ArrowUpRight size={17} /></a>
+      </div>
+      <p className="yg-mtnbar__other">Telecel and AirtelTigo are working normally. <Link to="/shop">Buy another network <ArrowRight size={13} /></Link></p>
+    </section>
   );
 }
 
-/** Takes the place of the MTN bundle list while MTN is switched off. */
+/** Takes the place of the MTN bundle list while MTN is switched off and this special notice is on. */
 export function MtnPausedPanel({ onOther }: { onOther?: () => void }) {
   return (
     <div className="yg-mtnoff">
@@ -29,6 +37,11 @@ export function MtnPausedPanel({ onOther }: { onOther?: () => void }) {
         </div>
       </div>
       <p className="yg-mtnoff__lead">MTN is carrying out major portal maintenance, expected to run until <b>{MTN_BACK_BY}</b>. This is a network-wide issue from MTN itself, so new MTN orders can't be placed until it is done.</p>
+      <a href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noreferrer" className="yg-mtnoff__whatsapp">
+        <span className="yg-mtnoff__waicon" aria-hidden="true"><MessageCircle size={24} /></span>
+        <span><b>Don’t miss MTN coming back</b><small>Join our WhatsApp channel for the first update.</small></span>
+        <span className="yg-mtnoff__wacta">Get notified <ArrowUpRight size={16} /></span>
+      </a>
       <div className="yg-mtnoff__safe">
         <ShieldCheck size={18} />
         <p>Already have a <b>Processing</b> order? It is safe and accounted for. It will be delivered as soon as the maintenance ends, or earlier if the portal opens briefly.</p>

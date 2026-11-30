@@ -502,11 +502,19 @@ html.yg-look .onyx-flowhead .text-white { color: #fff; }
   .light .site .agent-keep { padding: 0 8px; font-size: 13.5px; }
 }
 
-/* MTN switched off (25 Nov 2026): strip under the header + panel in place of the MTN list. */
-.yg-mtnbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #fff4d6; border-bottom: 1px solid #f7a701; color: #3d2a00; font-size: 13px; line-height: 1.4; }
-.yg-mtnbar p { flex: 1; margin: 0; }
-.yg-mtnbar__dot { width: 9px; height: 9px; flex-shrink: 0; border-radius: 999px; background: #f7a701; box-shadow: 0 0 0 4px rgba(247,167,1,.22); }
-.yg-mtnbar__link { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; font-weight: 700; color: #06402c; }
+/* MTN portal maintenance: a prominent WhatsApp invitation plus the panel in place of the MTN list. The separate
+   master-admin notice switch hides these without touching ordinary network availability. */
+.yg-mtnbar { padding: 18px 20px 12px; background: #06402c; border-bottom: 4px solid #f7a701; color: #fff; }
+.yg-mtnbar__inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; width: 100%; max-width: 1080px; margin: 0 auto; }
+.yg-mtnbar__icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: #25d366; color: #06402c; box-shadow: 0 10px 22px -14px rgba(0,0,0,.7); }
+.yg-mtnbar__copy { min-width: 0; }
+.yg-mtnbar__tag { margin: 0 0 3px; color: #f7c34a; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.yg-mtnbar h2 { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 800; line-height: 1.15; letter-spacing: -.025em; }
+.yg-mtnbar__copy > p:last-child { margin: 6px 0 0; max-width: 65ch; color: rgba(255,255,255,.82); font-size: 13px; line-height: 1.5; }
+.yg-mtnbar__cta { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; padding: 11px 17px; border-radius: 14px; background: #25d366; color: #062e1a; font-size: 13.5px; font-weight: 800; white-space: nowrap; box-shadow: 0 12px 24px -16px rgba(0,0,0,.8); }
+.yg-mtnbar__cta:hover { background: #4ade80; }
+.yg-mtnbar__other { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1080px; margin: 13px auto 0; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.14); color: rgba(255,255,255,.75); font-size: 12px; line-height: 1.4; }
+.yg-mtnbar__other a { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; color: #fff; font-weight: 800; }
 .yg-mtnoff { position: relative; overflow: hidden; border-radius: 22px; background: #06402c; color: #fff; padding: 22px; }
 .yg-mtnoff::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 999px; border: 18px solid rgba(247,167,1,.18); }
 .yg-mtnoff__head { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
@@ -514,9 +522,27 @@ html.yg-look .onyx-flowhead .text-white { color: #fff; }
 .yg-mtnoff__tag { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #f7c34a; }
 .yg-mtnoff h4 { margin: 2px 0 0; font-size: 20px; font-weight: 800; line-height: 1.2; }
 .yg-mtnoff__lead { position: relative; z-index: 1; margin: 14px 0 0; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.86); max-width: 60ch; }
+.yg-mtnoff__whatsapp { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 17px; padding: 13px; border-radius: 16px; background: #fff; color: #06402c; box-shadow: 0 14px 26px -20px rgba(0,0,0,.8); }
+.yg-mtnoff__waicon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #25d366; color: #06402c; }
+.yg-mtnoff__whatsapp b { display: block; font-size: 14px; line-height: 1.25; }
+.yg-mtnoff__whatsapp small { display: block; margin-top: 3px; color: #48584f; font-size: 12px; line-height: 1.35; }
+.yg-mtnoff__wacta { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 9px 12px; border-radius: 11px; background: #06402c; color: #fff; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
 .yg-mtnoff__safe { position: relative; z-index: 1; display: flex; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.1); font-size: 13.5px; line-height: 1.55; }
 .yg-mtnoff__safe svg { flex-shrink: 0; margin-top: 2px; color: #7be0a8; }
 .yg-mtnoff__safe p { margin: 0; }
 .yg-mtnoff__foot { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .yg-mtnoff__foot .onyx-btn-primary { background: #fff; color: #06402c; }
 .yg-mtnoff__foot .onyx-btn-ghost { color: #fff; border-color: rgba(255,255,255,.35); }
+.yg-store-wa { background: #25d366; color: #062e1a; }
+@media (max-width: 639px) {
+  .yg-mtnbar { padding: 16px 16px 11px; }
+  .yg-mtnbar__inner { grid-template-columns: auto minmax(0, 1fr); gap: 11px; }
+  .yg-mtnbar__icon { width: 44px; height: 44px; border-radius: 14px; }
+  .yg-mtnbar h2 { font-size: 19px; }
+  .yg-mtnbar__copy > p:last-child { font-size: 12.5px; }
+  .yg-mtnbar__cta { grid-column: 1 / -1; width: 100%; }
+  .yg-mtnbar__other { align-items: flex-start; font-size: 11.5px; }
+  .yg-mtnoff { padding: 18px; }
+  .yg-mtnoff__whatsapp { grid-template-columns: auto minmax(0, 1fr); }
+  .yg-mtnoff__wacta { grid-column: 1 / -1; width: 100%; }
+}
