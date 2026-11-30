@@ -234,7 +234,6 @@ export default function StoreShell({ children, hostSlug }: { children?: ReactNod
         )}
         <StoreMtnBanner />
         <main className={studio && isHome ? "w-full flex-1" : "mx-auto w-full max-w-2xl flex-1 px-4 pb-24 pt-5"}>{children ?? <Outlet />}</main>
-        <StoreSupport />
         <StorePopup />
         {hasServices && <ServicesPopup store={{ slug: store.slug, name: store.store_name }} />}
         {studio ? (
@@ -270,6 +269,7 @@ export default function StoreShell({ children, hostSlug }: { children?: ReactNod
           </div>
         </footer>
         )}
+        <StoreSupport />
         <TabBarSpace className="md:hidden" />
         <MobileTabBar items={tabs} className="st-tabbar md:hidden" label={store.store_name} />
       </div>

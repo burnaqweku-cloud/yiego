@@ -62,10 +62,13 @@ export default function StoreSupport() {
   const askHuman = async () => { if (!conv) return; await p1().rpc("store_chat_request_human", { p_conversation: conv, p_visitor: visitorKey() }); await load(conv); };
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-4 bottom-[74px] z-40 flex items-end justify-between md:bottom-4" style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
-        {support.whatsapp_url ? <WhatsAppFab href={support.whatsapp_url} label={`${store.store_name} on WhatsApp`} /> : <span />}
-        {support.chat_on && <button type="button" onClick={() => setOpen(true)} aria-label="Chat with the store" className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg"><MessagesSquare size={24} /></button>}
-      </div>
+      {(support.whatsapp_url || support.chat_on) && <>
+        <div aria-hidden="true" className="h-[68px] shrink-0 md:hidden" />
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(62px+env(safe-area-inset-bottom))] z-40 flex h-[68px] items-center justify-between border-t border-border bg-background px-4 md:inset-x-4 md:bottom-4 md:h-auto md:border-0 md:bg-transparent md:px-0">
+          {support.whatsapp_url ? <WhatsAppFab href={support.whatsapp_url} label={`${store.store_name} on WhatsApp`} badge={false} className="max-md:h-12 max-md:w-12" /> : <span />}
+          {support.chat_on && <button type="button" onClick={() => setOpen(true)} aria-label="Chat with the store" className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg md:h-14 md:w-14"><MessagesSquare size={24} /></button>}
+        </div>
+      </>}
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={() => setOpen(false)}>
           <div className="onyx-panel flex h-[85vh] w-full max-w-md flex-col rounded-t-3xl sm:h-[600px] sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
