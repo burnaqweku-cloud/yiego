@@ -18,10 +18,10 @@ export function MtnCountdown({ className = "" }: { className?: string }) {
   const s = Math.max(0, Math.floor(left / 1000));
   const parts = [[Math.floor(s / 3600), "hr"], [Math.floor((s % 3600) / 60), "min"], [s % 60, "sec"]] as const;
   return (
-    <div className={`mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl bg-black/80 px-3 py-2 text-white ${className}`} role="timer" aria-live="off">
-      <span className="text-[12px] font-bold uppercase tracking-wide">{left > 0 ? "MTN opens at 12:00 a.m. in" : "MTN is opening now"}</span>
+    <div className={`mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl border-2 px-3 py-2 ${className}`} style={{ background: "#ffffff", borderColor: "#f7a701", color: "#06402c" }} role="timer" aria-live="off">
+      <span className="text-[12px] font-bold uppercase tracking-wide" style={{ color: "#06402c", opacity: 1 }}>{left > 0 ? "MTN opens at 12:00 a.m. in" : "MTN is opening now"}</span>
       {left > 0 && parts.map(([v, u]) => (
-        <span key={u} className="font-mono text-[18px] font-extrabold tabular-nums">{pad(v)}<small className="ml-0.5 text-[11px] font-semibold opacity-80">{u}</small></span>
+        <span key={u} className="font-mono text-[18px] font-extrabold tabular-nums" style={{ color: "#06402c", opacity: 1 }}>{pad(v)}<small className="ml-0.5 text-[11px] font-semibold" style={{ color: "#06402c", opacity: 0.75 }}>{u}</small></span>
       ))}
     </div>
   );
