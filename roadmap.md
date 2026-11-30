@@ -5,7 +5,8 @@
 - [x] Add matching store-safe notices that use each store's own WhatsApp link, never the DataYego name or channel.
 - [x] Build a separate master-admin MTN maintenance notice switch; Off hides the special banner/panels without changing MTN purchase availability.
 - [x] Run focused tests and phone-browser checks for the main site and Oscaria's store, including On/Off states and ordinary paused MTN bundles; typecheck and latest preview build pass.
-- [ ] Apply and verify the public/admin setting functions on the active external database, then test the signed-in master-admin save — waiting for a fresh external-database access token in Project Settings → Secrets; no live SQL has run.
+- [x] Apply and verify the public/admin setting functions on the active external database using the workspace's saved connection: visitor reads the setting as On, both admin functions refused to a visitor, and a rolled-back master-admin (aal2) test switched Off → public read false → On with no row left behind. Phone browser on the real backend: shop banner + notice panel and Oscaria's store strip render, no page errors. 34 focused tests pass.
+- [ ] Verify saving through the owner's signed-in master-admin screen (Admin → Operations → Status → MTN maintenance notice) — requires their account session and two-step check; the rolled-back database check does not replace that screen check.
 
 ## Delivery-speed switch live activation
 - [x] Older delivery-progress panel in checkout, order history and tracking obeys Off; figures stay hidden until the switch loads. All 53 focused tests pass; phone browser with controlled switch replies verifies tracking On → Off (no supplier reads when off) and shop speed claims hidden. These latest screen changes await publishing.
