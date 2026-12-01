@@ -34,6 +34,8 @@ html.yg-look .onyx-modal-dock {
   --foot: #06402c;
   --panel: #06402c;
   --leafbtn: #018a57;
+  --paper: #fff;
+  --leaf-soft: #e3f3ea;
 }
 
 /* ── The header: part of the green field ─────────────────────────────────── */
@@ -500,6 +502,41 @@ html.yg-look .onyx-flowhead .text-white { color: #fff; }
   .light .site .agent-board-meta { font-size: 12px; }
   .light .site .agent-board-row .board-price { font-size: 17px; }
   .light .site .agent-keep { padding: 0 8px; font-size: 13.5px; }
+}
+
+/* MTN is back: a small white board on the green field, with the logo's amber edge and one clear action. */
+.yg-mtnback { position: relative; z-index: 20; padding: 10px 16px 0; background: var(--pitch); }
+.yg-mtnback__inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; max-width: 1080px; margin: 0 auto; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--edge); border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: var(--lift); }
+.yg-mtnback__badge { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; background: var(--leaf-soft); color: var(--leaf); }
+.yg-mtnback__copy { min-width: 0; }
+.yg-mtnback__tag { display: flex; align-items: center; gap: 5px; margin: 0 0 1px; color: var(--leaf); font-size: 9.5px; font-weight: 800; line-height: 1.2; letter-spacing: .11em; text-transform: uppercase; }
+.yg-mtnback__tag > span { width: 5px; height: 5px; border-radius: 999px; background: var(--edge); }
+.yg-mtnback h2 { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 800; line-height: 1.12; letter-spacing: -.025em; color: var(--ink); }
+.yg-mtnback__sub { margin: 2px 0 0; color: var(--ink-2); font-size: 12px; font-weight: 600; line-height: 1.3; }
+.yg-mtnback__cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 8px 14px; border-radius: 12px; background: var(--leaf); color: var(--paper); font-size: 12.5px; font-weight: 800; line-height: 1; white-space: nowrap; }
+.yg-mtnback__cta:hover { background: var(--leaf-down); }
+.yg-mtnback__cta-short { display: none; }
+.yg-mtnback__dismiss { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; color: var(--ink-2); }
+.yg-mtnback__dismiss:hover { background: var(--page); color: var(--ink); }
+@media (max-width: 639px) {
+  .yg-mtnback { padding: 8px 10px 0; }
+  .yg-mtnback__inner { gap: 9px; padding: 8px 9px; border-radius: 16px; }
+  .yg-mtnback h2 { font-size: 17px; }
+  .yg-mtnback__sub { font-size: 11px; }
+}
+@media (max-width: 480px) {
+  .yg-mtnback__badge { width: 36px; height: 36px; border-radius: 11px; }
+  .yg-mtnback__sub { display: none; }
+  .yg-mtnback__cta { min-height: 36px; padding: 8px 11px; font-size: 11.5px; }
+  .yg-mtnback__cta-full { display: none; }
+  .yg-mtnback__cta-short { display: inline; }
+}
+@media (max-width: 359px) {
+  .yg-mtnback__inner { gap: 7px; padding-inline: 7px; }
+  .yg-mtnback__badge { width: 32px; height: 32px; }
+  .yg-mtnback__tag { display: none; }
+  .yg-mtnback h2 { font-size: 15px; }
+  .yg-mtnback__dismiss { width: 28px; height: 28px; }
 }
 
 /* MTN portal maintenance: a prominent WhatsApp invitation plus the panel in place of the MTN list. The separate

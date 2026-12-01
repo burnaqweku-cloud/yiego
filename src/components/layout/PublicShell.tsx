@@ -10,6 +10,7 @@ import PushPrompt from "@/components/layout/PushPrompt";
 import FloatingSupport from "@/components/layout/FloatingSupport";
 import { TabBarSpace } from "@/components/layout/MobileTabBar";
 import { MtnPauseBanner } from "@/components/shop/MtnPaused";
+import MtnReturnBanner from "@/components/shop/MtnReturnBanner";
 import { trackPromoEvent } from "@/lib/promotionAnalytics";
 
 function ScrollToTop() {
@@ -34,6 +35,7 @@ export default function PublicShell() {
         <PushPrompt />
         <PublicNav />
         <MtnPauseBanner />
+        <MtnReturnBanner />
         <AnnouncementStrip />
         <main className="flex-1">
           <Outlet />

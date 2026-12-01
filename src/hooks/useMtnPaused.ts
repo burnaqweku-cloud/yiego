@@ -17,14 +17,19 @@ function loadPaused(): Promise<boolean> {
   return cache.value;
 }
 
-export function useMtnPaused(): boolean {
-  const [paused, setPaused] = useState(false);
+/** Null until the live catalogue answers, so return messaging never flashes while availability is unknown. */
+export function useMtnPausedState(): boolean | null {
+  const [paused, setPaused] = useState<boolean | null>(null);
   useEffect(() => {
     let on = true;
     void loadPaused().then((v) => { if (on) setPaused(v); });
     return () => { on = false; };
   }, []);
   return paused;
+}
+
+export function useMtnPaused(): boolean {
+  return useMtnPausedState() === true;
 }
 
 /** The special MTN portal-maintenance banner/panels. Purchase availability remains the ordinary network switch's job.

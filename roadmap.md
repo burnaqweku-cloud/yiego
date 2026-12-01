@@ -1,5 +1,10 @@
 # Roadmap
 
+## MTN return banner
+- [x] Built a compact main-site MTN-is-back banner matching the green/amber look, with truthful live availability, a shop link and persistent dismissal; it automatically hides after 4 December at 8:00 a.m. Ghana time or if MTN is paused again.
+- [x] Three visibility-rule tests pass; browser checks at 320, 360, 390, 430, 640, 768, 1024, 1280, 1440, 1920 and 2560 pixels found no overflow or page errors, and dismissal and the /shop action work. Awaiting publishing.
+- [ ] Agent/sub-agent store version — awaiting the owner's placement answer; main-site work is complete.
+
 ## MTN return website notification
 - [x] Activated “We are back — MTN orders are available again” in the website notification bell at 1:01 a.m. on 1 December 2026 Ghana time at the owner's request, ending 4 December at 8:00 a.m.; cancelled the 8:00 a.m. job, queued no app push, and verified guests see it while agent-store customers remain excluded.
 
