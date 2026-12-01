@@ -2,6 +2,7 @@
 
 ## MTN return app notification
 - [x] Sent “We are back” through the existing targeted app-notification queue to 20 eligible own-customer accounts; agents, sub-agents, store customers and guest devices were excluded. All 20 notifications were accepted for delivery; no additional email or SMS was queued.
+- [x] Expanded the same app notification to every eligible app device without repeating it on the first 20 customers' devices: 67 more accepted (46 agents minus one stale registration, 21 signed-out devices and the master admin). One agent's outdated registration was rejected as unregistered and removed; 87 of 88 eligible devices accepted the notification overall.
 
 ## MTN return text campaign
 - [x] Count unique past main-site buyers across the full data and service order history, excluding store customers, agents, admins, API buyers and recorded opt-outs: 1,232 unique buyer contacts (30 Nov snapshot; recount before release).
