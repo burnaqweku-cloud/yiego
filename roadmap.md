@@ -182,6 +182,6 @@
 
 ## Accra Life money in Finance
 - [x] Read-only live check found three Accra Life payouts (GH₵58.80, GH₵29.39 and GH₵274.34; GH₵362.53 total) booked to DataYego's bank, in addition to its pending receipts already excluded.
-- [ ] Exclude Accra Life's pending receipts, scheduled payouts and successful bank payouts; reverse the three existing entries once without deleting history, and verify the live figures.
-- [x] All 35 focused calculation tests and the preview build pass; a rolled-back live rehearsal reversed exactly GH₵362.53, created exactly three reversals, refused a foreign payout and preserved own/main payouts without saving changes.
-- [ ] Apply the correction after the owner's approval, complete a final read-only balance reconciliation and publish the Finance screen update.
+- [x] Exclude Accra Life's pending receipts, scheduled payouts and successful bank payouts; the three approved entries were reversed once with history preserved, bank fell by exactly GH₵362.53 and no foreign payout remains booked.
+- [x] All 35 focused calculation tests and the preview build pass; rolled-back and committed live checks refused foreign payouts while preserving own/main payouts. Final reconciliation: three reversals, zero unreversed foreign payouts, zero foreign scheduled payouts, and Accra Life pending net GH₵901.59 still excluded.
+- [x] Applied after the owner's approval; publishing the Finance screen update was requested for https://datayego.com.
