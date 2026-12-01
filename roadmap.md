@@ -1,5 +1,8 @@
 # Roadmap
 
+## MTN return app notification
+- [x] Sent “We are back” through the existing targeted app-notification queue to 20 eligible own-customer accounts; agents, sub-agents, store customers and guest devices were excluded. All 20 notifications were accepted for delivery; no additional email or SMS was queued.
+
 ## MTN return text campaign
 - [x] Count unique past main-site buyers across the full data and service order history, excluding store customers, agents, admins, API buyers and recorded opt-outs: 1,232 unique buyer contacts (30 Nov snapshot; recount before release).
 - [x] Prepare a short one-segment message without wording previously blocked by phone networks; audience and queue-safety findings saved in docs/mtn-return-sms.md. No live writes or texts sent.
