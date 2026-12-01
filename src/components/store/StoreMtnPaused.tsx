@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Wrench, ShieldCheck, MessageCircle, ArrowUpRight } from "lucide-react";
-import { useMtnMaintenance } from "@/hooks/useMtnPaused";
+import { useMtnMaintenance, useMtnPausedState } from "@/hooks/useMtnPaused";
 import { MTN_BACK_BY, MtnCountdown } from "@/components/shop/MtnPaused";
+import { MTN_RETURN_BANNER_END_AT, MtnReturnCard, shouldShowMtnReturn } from "@/components/shop/MtnReturnBanner";
 import { useStore } from "@/components/store/StoreShell";
+import { storeBase } from "@/lib/storeHost";
 
 /* Store versions of the MTN pause notice: in the store's own voice, never our name, channel or prices. A store's
    configured support link may be its own group or channel; without one we never promise WhatsApp updates. */
@@ -26,6 +29,32 @@ export function StoreMtnBanner() {
       <p className="yg-mtnbar__other">Telecel and AirtelTigo are working normally.</p>
     </section>
   );
+}
+
+/** The same good news in the store's own branding, with a store-local dismissal and MTN catalogue link. */
+export function StoreMtnReturnBanner() {
+  const store = useStore();
+  const paused = useMtnPausedState();
+  const dismissKey = `yg-store-mtn-return-20261201-dismissed:${store.slug}`;
+  const [dismissed, setDismissed] = useState(() => {
+    try { return localStorage.getItem(dismissKey) === "1"; } catch { return false; }
+  });
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const wait = MTN_RETURN_BANNER_END_AT - Date.now();
+    if (wait <= 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), wait + 50);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!shouldShowMtnReturn(paused, now, dismissed)) return null;
+  const dismiss = () => {
+    setDismissed(true);
+    try { localStorage.setItem(dismissKey, "1"); } catch { /* Keep it dismissed for this render when storage is unavailable. */ }
+  };
+
+  return <MtnReturnCard className="st-mtnback" href={`${storeBase(store.slug)}/bundles?network=mtn`} onDismiss={dismiss} />;
 }
 
 export function StoreMtnPanel({ onOther, trackHref }: { onOther: () => void; trackHref: string }) {

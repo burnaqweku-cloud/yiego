@@ -166,3 +166,11 @@ body.st-body.tpl-studio { background: #fff; }
 .tpl-market .st-news { background: #fff; border: 2px solid #1d2460; box-shadow: 6px 6px 0 #1d2460; border-radius: 14px; }
 .tpl-market .st-news .border-b { border-color: #1d2460 !important; }
 .tpl-studio .st-news { background: #fff; border: 1px solid var(--st-line); box-shadow: 0 24px 48px -20px rgba(15,23,42,0.3); }
+
+/* MTN return: the shared compact card, recoloured entirely with each store's own template tokens. */
+.st-mtnback { --pitch: transparent; --paper: hsl(var(--card)); --leaf: hsl(var(--primary)); --leaf-down: hsl(var(--primary-strong)); --leaf-soft: hsl(var(--primary-soft)); --ink: hsl(var(--foreground)); --ink-2: hsl(var(--muted-foreground)); --line: hsl(var(--border)); --edge: hsl(var(--amber)); --page: hsl(var(--muted)); --lift: none; background: transparent; }
+.st-mtnback .yg-mtnback__inner { max-width: 672px; }
+.st-mtnback .yg-mtnback__cta { color: hsl(var(--primary-foreground)); }
+.tpl-studio .st-mtnback .yg-mtnback__inner { max-width: 1024px; }
+.tpl-market .st-mtnback .yg-mtnback__inner { border: 2px solid var(--st-board); border-left: 5px solid hsl(var(--amber)); box-shadow: 4px 4px 0 hsl(var(--primary)); }
+.tpl-market .st-mtnback .yg-mtnback__cta { border: 2px solid var(--st-board); }

@@ -10,7 +10,7 @@ import StoreSplash from "@/components/store/StoreSplash";
 import { forgetStoreBrand, saveStoreBrand } from "@/lib/storeBrand";
 import StoreSupport from "@/components/store/StoreSupport";
 import StorePopup from "@/components/store/StorePopup";
-import { StoreMtnBanner } from "@/components/store/StoreMtnPaused";
+import { StoreMtnBanner, StoreMtnReturnBanner } from "@/components/store/StoreMtnPaused";
 import ServicesPopup from "@/components/services/ServicesPopup";
 import { scopeOf, useServicesNew } from "@/lib/servicesNews";
 import { openCookieSettings } from "@/components/tracking/TikTokConsent";
@@ -233,6 +233,7 @@ export default function StoreShell({ children, hostSlug }: { children?: ReactNod
           </div>
         )}
         <StoreMtnBanner />
+        <StoreMtnReturnBanner />
         <main className={studio && isHome ? "w-full flex-1" : "mx-auto w-full max-w-2xl flex-1 px-4 pb-24 pt-5"}>{children ?? <Outlet />}</main>
         <StorePopup />
         {hasServices && <ServicesPopup store={{ slug: store.slug, name: store.store_name }} />}
