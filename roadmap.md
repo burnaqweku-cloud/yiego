@@ -179,3 +179,9 @@
 - [x] Switch sender to approved Datayego and send one sample to +233557375894 (provider accepted).
 - [ ] Deploy updated sender/test allowlist to the external functions; external deployment credential is unavailable.
 - [ ] Enable customer sending only after the owner confirms test receipt and explicitly requests activation.
+
+## Accra Life money in Finance
+- [x] Read-only live check found three Accra Life payouts (GH₵58.80, GH₵29.39 and GH₵274.34; GH₵362.53 total) booked to DataYego's bank, in addition to its pending receipts already excluded.
+- [ ] Exclude Accra Life's pending receipts, scheduled payouts and successful bank payouts; reverse the three existing entries once without deleting history, and verify the live figures.
+- [x] All 35 focused calculation tests and the preview build pass; a rolled-back live rehearsal reversed exactly GH₵362.53, created exactly three reversals, refused a foreign payout and preserved own/main payouts without saving changes.
+- [ ] Apply the correction after the owner's approval, complete a final read-only balance reconciliation and publish the Finance screen update.

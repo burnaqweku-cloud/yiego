@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateProfitAfterPendingFees, financeProfit, paystackHeld, profitIfAllDeliver, refundPaidLabel } from "./financeV2";
+import { estimateProfitAfterPendingFees, financeProfit, paystackHeld, profitIfAllDeliver, refundPaidLabel, scheduledCutoff, withoutForeignPaystackPayouts } from "./financeV2";
 
 const base = { bank: 1000, paystack: 2000, suppliers: [{ code: "dbh", name: "DBH", amount: 500 }], owed: [{ code: "w", name: "Wallets", amount: 300 }], capital: 2400 };
 const p = (o: Partial<typeof base>) => financeProfit({ ...base, ...o }).profit;
@@ -145,4 +145,15 @@ describe("other businesses on the same Paystack account", () => {
     expect(h.notYetScheduled).toBe(98.41); expect(h.total).toBe(98.41); expect(h.notOurs).toBe(901.59);
   });
   it("never goes below zero", () => { expect(paystackHeld(reading, {}, 5000)!.notYetScheduled).toBe(0); });
+  it("leaves Accra Life's scheduled payout out before calculating totals or the refund cutoff", () => {
+    const live = { totals: { ok: true, pending_by_currency: [{ currency: "GHS", amount: 1000 }] }, settlements: [{ ok: true, complete: true, not_yet_paid: [
+      { id: 1, status: "pending", currency: "GHS", gross: 500, fees: 0, net: 500, date: "2026-11-30T00:00:00.000Z" },
+      { id: 2, status: "pending", currency: "GHS", gross: 362.53, fees: 0, net: 362.53, date: "2026-12-01T00:00:00.000Z" },
+    ] }], refunds_not_fully_deducted: { ok: true, items: [] } } as never;
+    const own = withoutForeignPaystackPayouts(live, [2]);
+    const h = paystackHeld(own, {}, 901.59)!;
+    expect(h.scheduledNet).toBe(500); expect(h.notYetScheduled).toBe(98.41); expect(h.total).toBe(598.41);
+    expect(scheduledCutoff(own)).toBe("2026-11-30T00:00:00.000Z");
+    expect((live as { settlements: { not_yet_paid: unknown[] }[] }).settlements[0].not_yet_paid).toHaveLength(2);
+  });
 });

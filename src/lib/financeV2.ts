@@ -48,6 +48,12 @@ export function paystackHeld(reading: PaystackHoldings & { refunds_not_fully_ded
   return { scheduledGross, scheduledFees: r2(scheduledGross - scheduledNet), scheduledNet, notYetScheduled: ours, refundsNotTakenBack, total: r2(scheduledNet + ours - refundsNotTakenBack), alreadyOut, notOurs: r2(pending - ours) };
 }
 
+/** Remove other businesses' scheduled payouts before any totals or refund cutoffs are calculated. */
+export function withoutForeignPaystackPayouts<T extends PaystackHoldings>(reading: T, foreignIds: (number | string)[]): T {
+  const ids = new Set(foreignIds.map(String));
+  return { ...reading, settlements: reading.settlements.map((group) => ({ ...group, not_yet_paid: group.not_yet_paid.filter((payout) => !ids.has(String(payout.id))) })) };
+}
+
 /** Newest scheduled (unpaid) payout date: charges received from then on are still in pending_transfers. */
 export function scheduledCutoff(reading: PaystackHoldings): string | null {
   const ts = reading.settlements.flatMap((g) => g.not_yet_paid).filter((p) => p.currency === "GHS" && p.date).map((p) => Date.parse(String(p.date))).filter(Number.isFinite);
