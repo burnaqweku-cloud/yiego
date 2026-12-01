@@ -1,7 +1,7 @@
 # Roadmap
 
 ## MTN return website notification
-- [x] Scheduled “We are back — MTN orders are available again” in the website notification bell for 8:00 a.m. on 1 December 2026 Ghana time, ending 4 December at 8:00 a.m.; one-shot job 43 activates it, no app push was queued, and rolled-back checks confirm own customers and guests see it while agent-store customers do not.
+- [x] Activated “We are back — MTN orders are available again” in the website notification bell at 1:01 a.m. on 1 December 2026 Ghana time at the owner's request, ending 4 December at 8:00 a.m.; cancelled the 8:00 a.m. job, queued no app push, and verified guests see it while agent-store customers remain excluded.
 
 ## MTN return app notification
 - [x] Sent “We are back” through the existing targeted app-notification queue to 20 eligible own-customer accounts; agents, sub-agents, store customers and guest devices were excluded. All 20 notifications were accepted for delivery; no additional email or SMS was queued.
