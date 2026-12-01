@@ -23,7 +23,7 @@ export default function AdminPaystackHeld() {
       <StatGrid cols={3}>
         <Stat label="Total at Paystack" value={<Money value={held.total} />} tone="good" note="Counted in profit" />
         <Stat label="Scheduled to receive" value={<Money value={held.scheduledNet} />} note={`${formatGHS(held.scheduledGross)} − Paystack Refund ${formatGHS(held.scheduledFees)}`} />
-        <Stat label="Not yet scheduled" value={<Money value={held.notYetScheduled} />} note="Received, waiting for a payout" />
+        <Stat label="Not yet scheduled" value={<Money value={held.notYetScheduled} />} note={held.notOurs > 0 ? `Ours only · ${formatGHS(held.notOurs)} of Accra Life money left out` : "Received, waiting for a payout"} />
       </StatGrid>
       <p className="text-xs tabular-nums text-muted-foreground">Scheduled {formatGHS(held.scheduledNet)} + not yet scheduled {formatGHS(held.notYetScheduled)} − Refund not yet deducted {formatGHS(held.refundsNotTakenBack)} = {formatGHS(held.total)}</p>
       <Panel title="Scheduled payouts">

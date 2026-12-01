@@ -10,7 +10,9 @@ export interface Line { code: string; name: string; amount: number }
 export interface PaystackHeld { scheduledGross: number; scheduledFees: number; scheduledNet: number; notYetScheduled: number; refundsNotTakenBack: number; total: number;
   /** Refund id → when its payment was received, for refunds on money not yet scheduled: Paystack already took them out of
    *  "Not yet scheduled", so they are not subtracted again (shown as such on the Paystack page). */
-  alreadyOut: Record<string, string> }
+  alreadyOut: Record<string, string>;
+  /** Not-yet-scheduled money that belongs to another business on the same Paystack account (e.g. Accra Life), left out. */
+  notOurs: number }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const sum = (xs: number[]) => r2(xs.reduce((a, b) => a + Math.round(b * 100), 0) / 100);
@@ -21,7 +23,7 @@ export type RefundItem = { id: number | string; status: string; amount: number; 
  *  originalPaidAt maps refund id → when the refunded payment was received. A refund on a payment received on or after the
  *  newest scheduled payout's date is on not-yet-scheduled money: Paystack already removes it from pending_transfers
  *  (verified live 30 Oct 2026), so it must not be subtracted again. Unknown payment dates keep the old (subtract) rule. */
-export function paystackHeld(reading: PaystackHoldings & { refunds_not_fully_deducted?: { ok: boolean; items: RefundItem[] } }, originalPaidAt: Record<string, string> = {}): PaystackHeld | null {
+export function paystackHeld(reading: PaystackHoldings & { refunds_not_fully_deducted?: { ok: boolean; items: RefundItem[] } }, originalPaidAt: Record<string, string> = {}, notOurs = 0): PaystackHeld | null {
   if (!reading.totals.ok) return null;
   const pending = reading.totals.pending_by_currency?.find((c) => c.currency === "GHS")?.amount;
   if (pending == null) return null;
@@ -42,7 +44,14 @@ export function paystackHeld(reading: PaystackHoldings & { refunds_not_fully_ded
   const alreadyOut: Record<string, string> = {};
   for (const x of refunds.items) if (alreadyOutOfPending(x)) alreadyOut[String(x.id)] = originalPaidAt[String(x.id)];
   const refundsNotTakenBack = sum(refunds.items.filter((x) => !["failed", "reversed"].includes(String(x.status).toLowerCase()) && !alreadyOutOfPending(x)).map((x) => Math.max(0, x.amount - x.deducted)));
-  return { scheduledGross, scheduledFees: r2(scheduledGross - scheduledNet), scheduledNet, notYetScheduled: r2(pending), refundsNotTakenBack, total: r2(scheduledNet + pending - refundsNotTakenBack), alreadyOut };
+  const ours = r2(Math.max(0, pending - Math.max(0, notOurs)));
+  return { scheduledGross, scheduledFees: r2(scheduledGross - scheduledNet), scheduledNet, notYetScheduled: ours, refundsNotTakenBack, total: r2(scheduledNet + ours - refundsNotTakenBack), alreadyOut, notOurs: r2(pending - ours) };
+}
+
+/** Newest scheduled (unpaid) payout date: charges received from then on are still in pending_transfers. */
+export function scheduledCutoff(reading: PaystackHoldings): string | null {
+  const ts = reading.settlements.flatMap((g) => g.not_yet_paid).filter((p) => p.currency === "GHS" && p.date).map((p) => Date.parse(String(p.date))).filter(Number.isFinite);
+  return ts.length ? new Date(Math.max(...ts)).toISOString() : null;
 }
 
 /** "Paid today" / "Paid 21 Nov" (Ghana time) for a refund on money not yet scheduled. */

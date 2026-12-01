@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { paystackHoldingsSchema } from "@/lib/paystackHoldings";
-import { paystackHeld, type PaystackHeld, type RefundItem } from "@/lib/financeV2";
+import { paystackHeld, scheduledCutoff, type PaystackHeld, type RefundItem } from "@/lib/financeV2";
 import { adminDatabase } from "@/lib/admin-data";
 
 const refundsSchema = z.object({ ok: z.boolean(), items: z.array(z.object({ id: z.union([z.number(), z.string()]), status: z.string(), amount: z.number(), deducted: z.number(), created: z.string().nullable().optional() })) });
@@ -30,7 +30,10 @@ export function usePaystackHeld(enabled: boolean) {
         if (error) throw new Error("unavailable");
         for (const o of (data ?? []) as { refund_reference: string | null; paid_at: string | null }[]) if (o.refund_reference && o.paid_at) paidAt[o.refund_reference] = o.paid_at;
       }
-      setReading(parsed); setHeld(paystackHeld(parsed as Parameters<typeof paystackHeld>[0], paidAt));
+      // Payments of other businesses on the same Paystack account (Accra Life, al_ references) are not ours.
+      const foreign = await ((adminDatabase() as unknown as { rpc: (f: string, a: object) => PromiseLike<{ data: { net?: number } | null; error: unknown }> }).rpc("admin_paystack_foreign_pending", { p_cutoff: scheduledCutoff(parsed) });
+      if (foreign.error || !Number.isFinite(Number(foreign.data?.net))) throw new Error("unavailable");
+      setReading(parsed); setHeld(paystackHeld(parsed as Parameters<typeof paystackHeld>[0], paidAt, Number(foreign.data?.net)));
     } catch { setReading(null); setHeld(null); setFailed(true); }
     finally { setLoading(false); }
   }, []);

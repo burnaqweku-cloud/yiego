@@ -137,3 +137,12 @@ describe("display-only profit if all orders deliver", () => {
     expect(main.profit).toBe(before);
   });
 });
+
+describe("other businesses on the same Paystack account", () => {
+  const reading = { totals: { ok: true, pending_by_currency: [{ currency: "GHS", amount: 1000 }] }, settlements: [{ ok: true, complete: true, not_yet_paid: [] }], refunds_not_fully_deducted: { ok: true, items: [] } } as never;
+  it("leaves Accra Life's unscheduled money out of ours", () => {
+    const h = paystackHeld(reading, {}, 901.59)!;
+    expect(h.notYetScheduled).toBe(98.41); expect(h.total).toBe(98.41); expect(h.notOurs).toBe(901.59);
+  });
+  it("never goes below zero", () => { expect(paystackHeld(reading, {}, 5000)!.notYetScheduled).toBe(0); });
+});
