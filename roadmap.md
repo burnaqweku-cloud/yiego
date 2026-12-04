@@ -188,3 +188,6 @@
 
 ## Paystack payment complaint — 3 December
 - [x] Traced Ida's Data Store payment failures read-only: 11 wallet top-ups (GH₵79.70) and five order attempts (GH₵22.46) since 2 December all remain pending with no success webhook, verified timestamp or payment time. The two GH₵3.95 AirtelTigo orders were cancelled unpaid; AG-7C50FDD5B7 (0560760130) and AG-C1928F1E79 (0273659192) remain awaiting payment at GH₵5.20, and no bundle was sent. Seventeen other customers' wallet top-ups and numerous main/store orders succeeded in the same period, so this is payer-specific rather than a general Paystack/store/network outage. Paystack's exact internal rejection reason was unavailable; no records or payments were changed.
+
+## Filter by a single day — 4 December
+- [x] "Pick a day" added beside the existing start/end filter on the Orders card, the Orders drill-down list, promotion performance and SMS messages. One day is written as the same from/to pair with both ends equal, so every query and drill-down link is unchanged; the list keeps an explicit one-day/range choice in the address so a picked range doesn't snap back. 476 tests pass.

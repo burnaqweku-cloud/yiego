@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Download, RefreshCw } from "lucide-react";
-import { Money, Panel, Row, Rows, Segmented, Stat, StatGrid, inputCls } from "@/components/admin/ui";
+import { Money, Panel, Row, Rows, Segmented, Stat, StatGrid } from "@/components/admin/ui";
+import DayFilter from "@/components/admin/DayFilter";
 import { Button } from "@/components/ui/button";
 import { adminDatabase } from "@/lib/admin-data";
 import { formatGHS } from "@/lib/format";
@@ -12,7 +13,7 @@ import { profitParts, type OrdersProfit } from "@/lib/ordersProfit";
    (phase1.admin_orders_pulse): a read returns at most 1,000 rows, so counting rows here said "1000" for any
    busy week (20 Nov 2026, owner: "Why does 7 days always filter 1000?"). Days and hours are Ghana time. */
 
-type Preset = "today" | "yesterday" | "7d" | "30d" | "custom";
+type Preset = "today" | "yesterday" | "day" | "7d" | "30d" | "custom";
 interface Pulse { orders: number; delivered: number; refunded: number; cancelled: number; revenue: number; gb: number; agent_margin: number; agent_orders: number; by_network: { name: string; n: number; amt: number }[]; by_day: { day: string; n: number }[]; by_hour: number[] }
 type Source = "all" | "platform" | "agents";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,6 +29,9 @@ function rangeFor(p: Preset, from: string, to: string): [Date, Date] {
   const now = new Date();
   if (p === "today") return [startOfDay(now), endOfDay(now)];
   if (p === "yesterday") { const y = new Date(now); y.setDate(y.getDate() - 1); return [startOfDay(y), endOfDay(y)]; }
+  // One day on its own: the picked date is both ends of the range, so everything that already
+  // reads a range (the hour breakdown, the drill-down link, the CSV name) sees a normal day.
+  if (p === "day") { const d = from ? new Date(from) : now; return [startOfDay(d), endOfDay(d)]; }
   if (p === "7d") { const s = new Date(now); s.setDate(s.getDate() - 6); return [startOfDay(s), endOfDay(now)]; }
   if (p === "30d") { const s = new Date(now); s.setDate(s.getDate() - 29); return [startOfDay(s), endOfDay(now)]; }
   const f = from ? new Date(from) : startOfDay(now); const t = to ? new Date(to) : now;
@@ -92,9 +96,9 @@ export default function OrdersPulse({ onRefresh }: { onRefresh?: () => void } = 
       action={<Button variant="ghost" size="sm" onClick={() => { setTick((t) => t + 1); onRefresh?.(); }} disabled={loading} aria-label="Refresh orders" title="Refresh"><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></Button>}
       note={days === 1 ? ymd(start) : `${ymd(start)} → ${ymd(end)} · ${days} days`}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Segmented<Preset> value={preset} onChange={setPreset} options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "custom", label: "Pick dates" }]} />
+        <Segmented<Preset> value={preset} onChange={setPreset} options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "day", label: "Pick a day" }, { value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "custom", label: "Pick dates" }]} />
         <Segmented<Source> value={source} onChange={setSource} options={[{ value: "all", label: "All" }, { value: "platform", label: "YG" }, { value: "agents", label: `Agents${agentOrders ? ` (${agentOrders})` : ""}` }]} />
-        {preset === "custom" && <div className="flex items-center gap-1.5"><input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={`${inputCls} w-auto`} /><span className="text-[11px] text-faint-foreground">to</span><input type="date" value={to} min={from} max={ymd(new Date())} onChange={(e) => setTo(e.target.value)} className={`${inputCls} w-auto`} /></div>}
+        {(preset === "custom" || preset === "day") && <DayFilter mode={preset === "day" ? "day" : "range"} from={from} to={to} onChange={(r) => { setFrom(r.from); setTo(r.to); }} max={ymd(new Date())} />}
         <Button variant="ghost" size="sm" onClick={exportCsv} aria-label="Export"><Download size={13} /></Button>
       </div>
       <StatGrid cols={4}>

@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import AdminListPagination from "@/components/admin/AdminListPagination";
 import { Panel, Pill, inputCls, type Tone } from "@/components/admin/ui";
+import DayFilter from "@/components/admin/DayFilter";
+import { ghanaToday, resolveDayMode } from "@/lib/dayFilter";
 import { formatAdminDate } from "@/lib/admin-data";
 import { loadSmsMessages, requeueSms, SMS_DELIVERY_LABEL, SMS_KIND_LABEL, SMS_REASON_LABEL, SMS_STATUS_LABEL, type SmsDelivery, type SmsKind, type SmsMessage, type SmsStatus } from "@/lib/sms-admin";
 
@@ -20,6 +22,8 @@ export default function AdminSmsMessages() {
   const delivery = (params.get("delivery") ?? "") as SmsDelivery | "none" | "";
   const [phone, setPhone] = useState(params.get("phone") ?? "");
   const from = params.get("from") ?? ""; const to = params.get("to") ?? "";
+  // One day or a run of days; both end up as the same pair the query already takes.
+  const mode = resolveDayMode(params.get("mode"), from, to);
   const page = Math.max(1, Number(params.get("page") ?? 1)); const pageSize = Math.min(200, Math.max(10, Number(params.get("size") ?? 30)));
   const [rows, setRows] = useState<SmsMessage[] | null>(null); const [total, setTotal] = useState(0);
   const [open, setOpen] = useState<string | null>(null); const [busy, setBusy] = useState<string | null>(null);
@@ -54,8 +58,9 @@ export default function AdminSmsMessages() {
           <select value={status} onChange={(e) => set({ status: e.target.value })} className={selectCls} aria-label="Status"><option value="">Any status</option>{(Object.keys(SMS_STATUS_LABEL) as SmsStatus[]).map((k) => <option key={k} value={k}>{SMS_STATUS_LABEL[k]}</option>)}</select>
           <select value={delivery} onChange={(e) => set({ delivery: e.target.value })} className={selectCls} aria-label="Delivery"><option value="">Any delivery</option><option value="none">No report yet</option>{(Object.keys(SMS_DELIVERY_LABEL) as SmsDelivery[]).map((k) => <option key={k} value={k}>{SMS_DELIVERY_LABEL[k]}</option>)}</select>
           <form onSubmit={(e) => { e.preventDefault(); set({ phone }); }}><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone number" inputMode="tel" className={inputCls} aria-label="Phone number" /></form>
-          <input type="date" value={from} onChange={(e) => set({ from: e.target.value })} className={selectCls} aria-label="From date" />
-          <input type="date" value={to} onChange={(e) => set({ to: e.target.value })} className={selectCls} aria-label="To date" />
+          <DayFilter className="sm:col-span-2" inputClassName={selectCls} mode={mode} from={from} to={to}
+            onChange={(r) => set({ from: r.from, to: r.to })}
+            onMode={(m) => { const d = from || to || ghanaToday(); set(m === "day" ? { mode: "day", from: d, to: d } : { mode: "range" }); }} />
         </div>
         {(kind || status || delivery || params.get("phone") || from || to) && <button type="button" onClick={() => { setPhone(""); setParams(new URLSearchParams(), { replace: true }); }} className="mt-2 text-[11.5px] font-semibold text-primary-glow hover:underline">Clear filters</button>}
       </Panel>

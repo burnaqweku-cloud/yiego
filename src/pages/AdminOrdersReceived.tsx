@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import { Money, Panel, Pill, Segmented, Stat, StatGrid, inputCls } from "@/components/admin/ui";
+import DayFilter from "@/components/admin/DayFilter";
+import { resolveDayMode, type DayMode } from "@/lib/dayFilter";
 import { Button } from "@/components/ui/button";
 import CopyRef from "@/components/admin/CopyRef";
 import SupplierBadge, { useFallbackOrigins } from "@/components/admin/SupplierBadge";
@@ -38,6 +40,8 @@ export default function AdminOrdersReceived() {
   const source = (params.get("source") as Source) || "all";
   const from = params.get("from") ?? new Date().toISOString().slice(0, 10);
   const to = params.get("to") ?? from;
+  // One day or a run of days: the same two dates either way, so the query below never changes.
+  const mode = resolveDayMode(params.get("mode"), from, to);
   const allTime = params.get("all") === "1"; // off by default: the date range rules unless the admin switches it on; loads only waiting orders
   const [rows, setRows] = useState<Row[]>([]);
   const origins = useFallbackOrigins(rows);
@@ -56,6 +60,15 @@ export default function AdminOrdersReceived() {
   }, [search]);
   const stage = (params.get("stage") as Stage) || "all";
   const set = (k: string, v: string) => { const p = new URLSearchParams(params); p.set(k, v); setParams(p, { replace: true }); };
+  // Writing the dates: both ends at once, with the one-day / range choice kept in the address so a
+  // picked range whose ends happen to match doesn't snap back to the single-day control.
+  const setRange = (r: { from: string; to: string }, next?: DayMode) => {
+    const p = new URLSearchParams(params);
+    p.set("from", r.from); p.set("to", r.to);
+    if (next) p.set("mode", next); else p.delete("mode");
+    setParams(p, { replace: true });
+  };
+  const switchMode = (next: DayMode) => setRange(next === "day" ? { from, to: from } : { from, to }, next);
 
   const [tick, setTick] = useState(0);
   const [retrying, setRetrying] = useState<string | null>(null);
@@ -147,7 +160,7 @@ export default function AdminOrdersReceived() {
         <div className="mb-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
           <label className="relative block"><Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint-foreground" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Order, phone, network" className={`${inputCls} pl-8`} /></label>
           <Segmented<Source> value={source} onChange={(v) => set("source", v)} options={[{ value: "all", label: "All" }, { value: "platform", label: "YG" }, { value: "agents", label: "Agents" }]} />
-          <div className="flex items-center gap-1.5"><input type="date" value={from} max={to} onChange={(e) => set("from", e.target.value)} className={`${inputCls} w-auto`} /><span className="text-[11px] text-faint-foreground">to</span><input type="date" value={to} min={from} onChange={(e) => set("to", e.target.value)} className={`${inputCls} w-auto`} /></div>
+          <DayFilter mode={mode} from={from} to={to} onChange={setRange} onMode={switchMode} />
         </div>
         {bucket === "waiting" && (
           <div className="mb-2"><Segmented<Stage> value={stage} onChange={(v) => set("stage", v)} options={[{ value: "all", label: `All (${waitingRows.length})` }, ...stageCounts.filter((x) => x.n > 0).map((x) => ({ value: x.st, label: `${STAGE_LABEL[x.st]} (${x.n})` }))]} /></div>

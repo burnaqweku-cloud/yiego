@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Field, inputCls, Stat, StatGrid, Segmented } from "@/components/admin/ui";
+import { Stat, StatGrid, Segmented } from "@/components/admin/ui";
+import DayFilter from "@/components/admin/DayFilter";
 import { conversionRate, loadPromotionReport, promotionReportCsv, type PromotionReport, type PromotionBreakdown } from "@/lib/promotionAnalytics";
 import { formatGHS } from "@/lib/format";
 
@@ -26,7 +27,7 @@ export default function PromotionPerformance({ view = "overview" }: { view?: "ov
   };
   return <section className="space-y-5 border-b border-border pb-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold text-foreground">{view === "overview" ? "Performance summary" : "Reporting period"}</h2><div className="flex gap-2"><Button size="sm" variant="soft" disabled={!report || busy} onClick={exportReport}><Download size={14} />Export</Button><Button size="icon" variant="quiet" aria-label="Refresh performance" title="Refresh performance" disabled={busy} onClick={() => void load()}><RefreshCw size={15} className={busy ? "animate-spin" : ""} /></Button></div></div>
-    <div className="grid items-end gap-3 sm:grid-cols-[1fr_160px_160px]"><Segmented value={preset} onChange={v => { setPreset(v); if (v !== "custom") { setFrom(ghanaDate(Number(v)-1)); setTo(ghanaDate()); } }} options={[{value:"1",label:"Today"},{value:"7",label:"7 days"},{value:"30",label:"30 days"},{value:"custom",label:"Custom"}]} /><Field label="From · Ghana time"><input className={inputCls} type="date" value={from} max={to} onChange={e => { setPreset("custom"); setFrom(e.target.value); }} /></Field><Field label="To · Ghana time"><input className={inputCls} type="date" value={to} min={from} max={ghanaDate()} onChange={e => { setPreset("custom"); setTo(e.target.value); }} /></Field></div>
+    <div className="grid items-end gap-3 sm:grid-cols-[1fr_160px_160px]"><Segmented value={preset} onChange={v => { setPreset(v); if (v === "day") { setFrom(ghanaDate()); setTo(ghanaDate()); } else if (v !== "custom") { setFrom(ghanaDate(Number(v)-1)); setTo(ghanaDate()); } }} options={[{value:"1",label:"Today"},{value:"7",label:"7 days"},{value:"30",label:"30 days"},{value:"day",label:"Pick a day"},{value:"custom",label:"Custom"}]} /><DayFilter className="sm:col-span-2" mode={preset === "day" ? "day" : "range"} from={from} to={to} onChange={r => { if (preset !== "day") setPreset("custom"); setFrom(r.from); setTo(r.to); }} /></div>
     {failed ? <p role="alert" className="text-sm text-danger">Couldn’t load performance. Check the dates and try refreshing.</p> : !totals ? <p className="text-sm text-muted-foreground">Loading performance…</p> : <>
       {view === "overview" && <>
       <StatGrid cols={4}><Stat label="Unique visitors" value={totals.visitors} note={`${totals.visits} sessions`} loading={busy} /><Stat label="Signup started" value={totals.signup_starts} note={`${percent(totals.signup_starts,totals.visitors)} of visitors`} loading={busy} /><Stat label="Accounts created" value={totals.accounts} note={`${totals.confirmed_accounts} email confirmed`} loading={busy} /><Stat label="Paying customers" value={totals.buyers} note={`${percent(totals.buyers,totals.visitors)} visitor conversion`} tone="good" loading={busy} /></StatGrid>
