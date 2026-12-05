@@ -6,6 +6,7 @@ import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import AppStatsCard from "@/components/admin/AppStatsCard";
 import { InlineAction, Money, Panel, Pill, Row, Rows, Segmented, Stat, StatGrid } from "@/components/admin/ui";
 import SupplierBadge, { useFallbackOrigins } from "@/components/admin/SupplierBadge";
+import PaymentBadge from "@/components/admin/PaymentBadge";
 import { adminDatabase, formatAdminDate, readableStatus } from "@/lib/admin-data";
 import { formatGHS } from "@/lib/format";
 import { settled } from "@/lib/settled";
@@ -18,7 +19,7 @@ const PERIODS = [{ value: "today" as const, label: "Today" }, { value: "7d" as c
 // Days are Ghana days (GMT, no daylight saving), whatever clock the admin's phone is on.
 const since = (p: Period) => { if (p === "all") return "2026-09-12T00:00:00Z"; const d = new Date(); d.setUTCHours(0, 0, 0, 0); if (p !== "today") d.setUTCDate(d.getUTCDate() - (p === "7d" ? 7 : 30)); return d.toISOString(); };
 
-interface OrderRow { id: string; order_reference: string; recipient_phone: string; amount: number; status: string; payment_status: string; admin_resolution_status: string | null; supplier_retry_after: string | null; created_at: string; networks: { name: string } | null; data_products: { name: string } | null; suppliers: { code: string; name: string } | null }
+interface OrderRow { id: string; order_reference: string; recipient_phone: string; amount: number; status: string; payment_status: string; admin_resolution_status: string | null; supplier_retry_after: string | null; created_at: string; paid_at?: string | null; payment_provider?: string | null; wallet_ledger_entry_id?: string | null; networks: { name: string } | null; data_products: { name: string } | null; suppliers: { code: string; name: string } | null }
 interface Overview { period: { revenue: number; net: number; fee_income: number; gross_profit: number; order_profit: number; order_fee_income: number }; owed: { undelivered: number; undelivered_count: number }; cash: { supplier_float: Record<string, number> } }
 // A database call is "thenable", not a real Promise (no .catch()): PromiseLike says so, and lib/settled gives a call its fallback.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,7 +47,7 @@ export default function Admin() {
     void settled(db().rpc("admin_orders_profit", { p_from: since(period), p_to: null, p_source: "all" }), none)
       .then((op) => { setOrderProfit((op.data as OrdersProfit | null) ?? null); setProfitLoading(false); });
     const [o, ov, su, c] = await Promise.all([
-      settled<{ data: OrderRow[] | null }>(db().from("orders").select("id, order_reference, recipient_phone, amount, status, payment_status, admin_resolution_status, supplier_retry_after, created_at, networks(name), data_products(name), suppliers(code, name)").gte("created_at", since(period)).order("created_at", { ascending: false }).limit(50), none),
+      settled<{ data: OrderRow[] | null }>(db().from("orders").select("id, order_reference, recipient_phone, amount, status, payment_status, admin_resolution_status, supplier_retry_after, created_at, paid_at, payment_provider, wallet_ledger_entry_id, networks(name), data_products(name), suppliers(code, name)").gte("created_at", since(period)).order("created_at", { ascending: false }).limit(50), none),
       settled(db().rpc("finance_overview", { p_from: since(period), p_to: null }), none),
       settled<{ data: { code: string; name: string; balance: number | null }[] | null }>(db().from("suppliers").select("code, name, balance").neq("status", "disabled").order("display_order"), none),
       settled(db().rpc("admin_overview_counts", { p_from: since(period) }), none),
@@ -80,7 +81,7 @@ export default function Admin() {
           <Rows empty="No orders in this period.">
             {orders.slice(0, 8).map((x) => (
               <Row key={x.order_reference} onClick={() => navigate(`/admin/orders?q=${x.order_reference}`)}
-                primary={<span className="inline-flex items-center gap-1.5"><SupplierBadge supplier={x.suppliers} from={origins[x.id]} /><span className="font-mono text-[13px]">{x.order_reference}</span></span>}
+                primary={<span className="inline-flex items-center gap-1.5"><SupplierBadge supplier={x.suppliers} from={origins[x.id]} /><span className="font-mono text-[13px]">{x.order_reference}</span><PaymentBadge order={x} /></span>}
                 secondary={`${x.recipient_phone} · ${x.networks?.name ?? ""} ${x.data_products?.name ?? ""} · ${formatAdminDate(x.created_at)}`}
                 right={formatGHS(Number(x.amount))}
                 rightNote={<Pill tone={statusTone(x.status)}>{x.admin_resolution_status === "awaiting_verification" ? "Awaiting verification" : x.supplier_retry_after ? "Cooldown" : readableStatus(x.status)}</Pill>} />

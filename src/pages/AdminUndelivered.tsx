@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import CopyRef from "@/components/admin/CopyRef";
 import RefundDialog from "@/components/admin/RefundDialog";
 import SupplierBadge, { useFallbackOrigins } from "@/components/admin/SupplierBadge";
+import PaymentBadge from "@/components/admin/PaymentBadge";
 import Modal from "@/components/ui/modal";
 import { supabase } from "@/integrations/supabase/client";
 import { adminDatabase, formatAdminDate, type AdminOrderRow } from "@/lib/admin-data";
@@ -70,7 +71,7 @@ export default function AdminUndelivered() {
   const load = useCallback(async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (adminDatabase() as unknown as { from: (t: string) => any }).from("orders")
-      .select("id, order_reference, recipient_phone, guest_email, amount, cost_amount, currency, status, payment_status, supplier_status, supplier_order_reference, supplier_retry_after, supplier_retry_count, failure_reason, admin_resolution_status, admin_resolution_reason, admin_resolution_updated_at, paid_at, created_at, updated_at, data_products(name, capacity_gb), networks(name, code), suppliers(code, name, public_name)")
+      .select("id, order_reference, recipient_phone, guest_email, amount, cost_amount, currency, status, payment_status, supplier_status, supplier_order_reference, supplier_retry_after, supplier_retry_count, failure_reason, admin_resolution_status, admin_resolution_reason, admin_resolution_updated_at, paid_at, created_at, updated_at, payment_provider, wallet_ledger_entry_id, data_products(name, capacity_gb), networks(name, code), suppliers(code, name, public_name)")
       .eq("payment_status", "succeeded").gte("paid_at", FINANCE_START).not("status", "in", "(delivered,refunded,cancelled)").order("paid_at", { ascending: true });
     if (error) toast.error(error.message);
     setOrders((data ?? []) as AdminOrderRow[]); setLoading(false);
@@ -151,7 +152,7 @@ export default function AdminUndelivered() {
             <li key={o.id} className="py-2">
               <div className="flex items-start gap-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-foreground"><SupplierBadge supplier={o.suppliers} from={origins[o.id]} /><CopyRef value={o.order_reference} /> <span className="font-normal text-muted-foreground">· {o.networks?.name} {o.data_products?.capacity_gb}GB → {o.recipient_phone}</span></p>
+                  <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-foreground"><SupplierBadge supplier={o.suppliers} from={origins[o.id]} /><CopyRef value={o.order_reference} /><PaymentBadge order={o} /> <span className="font-normal text-muted-foreground">· {o.networks?.name} {o.data_products?.capacity_gb}GB → {o.recipient_phone}</span></p>
                   <p className="text-[11px] text-faint-foreground">paid {formatAdminDate(paid)} · waiting <b className={Date.now() - +new Date(paid) > 86400000 ? "text-amber" : ""}>{age(paid)}</b> · {o.suppliers?.name ?? "no supplier"}{o.supplier_status ? ` says ${o.supplier_status}` : ""}{o.guest_email ? ` · ${o.guest_email}` : ""}</p>
                   {(o.failure_reason || o.admin_resolution_reason) && <p className="mt-0.5 text-[11px] text-muted-foreground">{b === "verification" ? "Held: MTN first-time verification" : o.failure_reason}</p>}
                 </div>
