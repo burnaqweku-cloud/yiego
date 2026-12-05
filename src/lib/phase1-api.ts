@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { cached, isFresh } from "@/lib/requestCache";
 import { bootstrapOnce } from "@/lib/bootstrap";
+import { paysThroughMoolre } from "@/lib/moolreCheckout";
 
 export const DATAMARTGH_NETWORK_CODES = {
   mtn: "YELLO",
@@ -174,7 +175,9 @@ export function createGuestDataPayment(input: GuestDataPaymentInput) {
   });
 }
 
-export function createWalletDeposit(input: WalletDepositInput) {
+export async function createWalletDeposit(input: WalletDepositInput) {
+  // Accounts switched to Moolre (admins while it is tested) start the top-up there; same reply shape.
+  if (await paysThroughMoolre()) return invokePhase1Function<PaystackCheckoutResponse>("moolre-pay", { body: { action: "deposit", amount: input.amount } });
   return invokePhase1Function<PaystackCheckoutResponse>("create-wallet-deposit", {
     body: input,
   });
@@ -247,11 +250,15 @@ export function listPendingOrders() {
   });
 }
 
-export function orderPaymentAction<T = unknown>(
+export async function orderPaymentAction<T = unknown>(
   action: string,
   orderReference: string,
   extra: Record<string, unknown> = {},
 ) {
+  // Paying online from an account switched to Moolre (admins while it is tested): moolre-pay, same reply shape.
+  if (action === "pay_paystack" && await paysThroughMoolre()) {
+    return invokePhase1Function<OrderPaymentActionResponse<T>>("moolre-pay", { body: { action: "order", orderReference } });
+  }
   return invokePhase1Function<OrderPaymentActionResponse<T>>("order-payment-action", {
     body: { action, orderReference, ...extra },
   });

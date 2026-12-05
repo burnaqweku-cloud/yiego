@@ -101,3 +101,12 @@ export function moolreEventName(payload: Record<string, unknown>): string {
   const code = String(payload.code ?? "");
   return code === "P01" ? "payment.succeeded" : code === "P02" ? "payment.failed" : "unknown";
 }
+
+/** What reached our wallet after Moolre's charge (`data.value` of a callback or status answer), or null when Moolre
+ *  does not say. Never reads a missing value as 0: that would book the whole payment as Moolre's fee. */
+export function moolreReceived(payload: unknown): number | null {
+  const raw = (payload as { data?: { value?: unknown } } | null)?.data?.value;
+  if (raw === null || raw === undefined || (typeof raw === "string" && raw.trim() === "")) return null;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? v : null;
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import {
-  moolreEventName, moolreLinkBody, moolreSignatureHeader, parseMoolreSignature, readMoolreStatus, safeMoolreLink,
+  moolreEventName, moolreLinkBody, moolreReceived, moolreSignatureHeader, parseMoolreSignature, readMoolreStatus, safeMoolreLink,
   storableMoolreCallback, verifyMoolreSignature,
 } from "../../supabase/functions/_shared/moolreCore";
 
@@ -80,5 +80,13 @@ describe("Moolre callbacks as stored", () => {
     expect(moolreEventName({ code: "P01" })).toBe("payment.succeeded");
     expect(moolreEventName({ code: "P02" })).toBe("payment.failed");
     expect(moolreEventName({ event: "<script>" })).toBe("unknown");
+  });
+});
+
+describe("What reached our Moolre wallet", () => {
+  it("reads data.value, and never turns a missing value into 0", () => {
+    expect(moolreReceived({ data: { amount: "101", value: "98.97" } })).toBe(98.97);
+    expect(moolreReceived({ data: { value: 1 } })).toBe(1);
+    for (const p of [{ data: { value: null } }, { data: {} }, { data: { value: "" } }, null, { data: { value: "abc" } }, { data: { value: -1 } }]) expect(moolreReceived(p)).toBeNull();
   });
 });

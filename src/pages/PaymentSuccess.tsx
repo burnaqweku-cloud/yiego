@@ -30,6 +30,9 @@ export default function PaymentSuccess() {
   const [params] = useSearchParams();
   const reference = (params.get("reference") ?? params.get("trxref") ?? "").trim();
   const kind = params.get("type") === "deposit" ? "deposit" : "order";
+  // Paid through Moolre: our own payment reference comes back too, and moolre-pay asks Moolre about it.
+  const moolre = params.get("gw") === "moolre";
+  const moolrePay = (params.get("pay") ?? "").trim();
   const [phase, setPhase] = useState<Phase>("loading");
   const [order, setOrder] = useState<OrderInfo | null>(null);
   const [deposit, setDeposit] = useState<DepositInfo | null>(null);
@@ -41,7 +44,9 @@ export default function PaymentSuccess() {
 
     void (async () => {
       if (kind === "deposit") {
-        const { data, error } = await supabase.functions.invoke<{ status?: string; amount?: number; balance?: number; message?: string; error?: string }>(
+        const { data, error } = moolre
+          ? await supabase.functions.invoke<{ status?: string; amount?: number; balance?: number; message?: string; error?: string }>("moolre-pay", { body: { action: "status", reference } })
+          : await supabase.functions.invoke<{ status?: string; amount?: number; balance?: number; message?: string; error?: string }>(
           "verify-wallet-deposit",
           { body: { reference } },
         );
@@ -57,7 +62,8 @@ export default function PaymentSuccess() {
       }
 
       // Data order: self-heal a slow webhook, then read the confirmed status.
-      try { await supabase.functions.invoke("reconcile-guest-order", { body: { orderReference: reference } }); } catch { /* best-effort */ }
+      if (moolre && moolrePay) { try { await supabase.functions.invoke("moolre-pay", { body: { action: "status", reference: moolrePay } }); } catch { /* best-effort */ } }
+      else { try { await supabase.functions.invoke("reconcile-guest-order", { body: { orderReference: reference } }); } catch { /* best-effort */ } }
 
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -99,7 +105,7 @@ export default function PaymentSuccess() {
     })();
 
     return () => { cancelled = true; };
-  }, [reference, kind]);
+  }, [reference, kind, moolre, moolrePay]);
 
   const copyRef = (ref: string) => { void navigator.clipboard.writeText(ref); toast.success("Order ID copied"); };
 

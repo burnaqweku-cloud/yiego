@@ -6,12 +6,12 @@
    in payment_events (provider moolre, without the secret), once per event and reference.
 
    A "paid" callback is never trusted on its own: Moolre is asked again by our reference (Payment Status) and only
-   that answer counts. Step 1 (5 Dec 2026) stops there: no checkout uses Moolre yet, so nothing is credited or
-   delivered from here. Answering non-2xx makes Moolre try again (up to 72 hours). */
+   that answer counts. Then phase1.moolre_settle settles it once (top-up credited, plan activated, or data order
+   marked paid and queued for its supplier's sender). Answering non-2xx makes Moolre try again (up to 72 hours). */
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { checkMoolrePayment, moolreConfig } from "../_shared/moolre.ts";
-import { moolreEventName, sameText, storableMoolreCallback, verifyMoolreSignature } from "../_shared/moolreCore.ts";
+import { moolreEventName, moolreReceived, sameText, storableMoolreCallback, verifyMoolreSignature } from "../_shared/moolreCore.ts";
 
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -45,11 +45,15 @@ Deno.serve(async (req) => {
     if (event !== "payment.succeeded" || !reference) return jsonResponse({ received: true, settled: false });
 
     const check = await checkMoolrePayment(reference);
-    if (!check.ok) return jsonResponse({ received: true, verified: false, state: check.state }, { status: check.state === "failed" || check.state === "not_found" ? 200 : 503 });
+    if (!check.ok) return jsonResponse({ received: true, verified: false, state: check.state }, { status: check.state === "failed" ? 200 : 503 });
 
-    const { data: intent } = await supabase.from("payment_intents").select("id, status").eq("provider", "moolre").eq("provider_reference", reference).maybeSingle();
+    const { data: settled, error: settleError } = await supabase.rpc("moolre_settle", {
+      p_reference: reference, p_amount: check.amount, p_value: moolreReceived(check.payload) ?? moolreReceived(payload),
+      p_txid: check.transactionId ?? (data.transactionid != null ? String(data.transactionid) : null), p_source: "webhook",
+    });
+    if (settleError) return jsonResponse({ received: true, verified: true, error: "Could not settle" }, { status: 500 });
     await supabase.from("payment_events").update({ processed_at: new Date().toISOString() }).eq("provider", "moolre").eq("event_type", event).eq("provider_reference", reference);
-    return jsonResponse({ received: true, verified: true, amount: check.amount, settled: false, intent: intent ? intent.status : "none" });
+    return jsonResponse({ received: true, verified: true, ...(settled ?? {}) });
   } catch (error) {
     return jsonResponse({ error: error instanceof Error ? error.message : "Unknown error" }, { status: 500 });
   }
