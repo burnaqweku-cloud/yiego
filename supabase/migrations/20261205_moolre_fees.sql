@@ -103,7 +103,8 @@ end $fn$;
 revoke all on function phase1.moolre_watch_run() from public, anon, authenticated;
 
 -- Fees Moolre lists that its balance has not lost yet. Worked out at the moment of the balance reading made with the
--- latest transaction list: everything in − everything out (values) − that balance = what Moolre has already kept back;
+-- latest transaction list: everything paid in (amounts) − everything out (values) − that balance = what Moolre has
+-- already kept back, whether at payment time or later;
 -- the listed fees beyond that are still to come. ok = false when the transaction list is older than 15 minutes.
 create or replace function phase1.moolre_fees_pending()
 returns jsonb language plpgsql stable security definer set search_path to '' as $fn$
@@ -114,7 +115,9 @@ begin
   select balance, requested_at into v_bal, v_t from phase1.moolre_balance_reads
     where ok and requested_at <= v_list_at + interval '10 seconds' order by requested_at desc limit 1;
   if v_t is null then return jsonb_build_object('ok', false); end if;
-  select coalesce(sum(value), 0), coalesce(sum(coalesce(fee, 0) + coalesce(networkfee, 0)), 0) into v_in, v_listed
+  -- Money in counted at what the customer paid (amount), so a fee Moolre takes the moment a payment lands (value below
+  -- amount) shows as taken too, never counted a second time as still to come.
+  select coalesce(sum(coalesce(amount, value)), 0), coalesce(sum(coalesce(fee, 0) + coalesce(networkfee, 0)), 0) into v_in, v_listed
     from phase1.moolre_inflows where coalesce(created_at, seen_at) <= v_t;
   select coalesce(sum(value), 0) into v_out from phase1.moolre_outflows where coalesce(created_at, seen_at) <= v_t;
   v_taken := greatest(0, v_in - v_out - v_bal);
