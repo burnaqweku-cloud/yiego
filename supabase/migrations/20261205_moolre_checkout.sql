@@ -29,11 +29,8 @@ grant execute on function phase1.moolre_on_for(uuid) to service_role;
 -- The site asks this before paying online: true = start the payment with moolre-pay instead of the usual function.
 create or replace function phase1.my_moolre_checkout()
 returns boolean language sql stable security definer set search_path to '' as $fn$
-  -- Store customers and agents stay on the usual checkout: a store's customers must never meet our name, and agents'
-  -- own buys belong to their store. moolre-pay hands any that still arrive to the usual function.
+  -- Owner, 5 Dec 2026: Moolre takes every payment Paystack would, agents' stores included.
   select auth.uid() is not null and phase1.moolre_on_for(auth.uid())
-    and not exists (select 1 from phase1.profiles p where p.id = auth.uid() and p.home_store_id is not null)
-    and not exists (select 1 from phase1.agents a where a.user_id = auth.uid())
 $fn$;
 revoke all on function phase1.my_moolre_checkout() from public, anon;
 grant execute on function phase1.my_moolre_checkout() to authenticated, service_role;

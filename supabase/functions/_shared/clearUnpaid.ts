@@ -26,8 +26,9 @@ const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
 
 /** True only when the gateway says this reference was paid. Not paid, unknown or no answer in time: false. */
 export async function paidAtGateway(provider: string | null, reference: string | null): Promise<boolean> {
+  // Moolre (5 Dec 2026) is asked by our own reference like Kora and Flutterwave.
   if (!reference) return false;
-  if (provider === "kora" || provider === "flutterwave") {
+  if (provider === "kora" || provider === "flutterwave" || provider === "moolre") {
     const v = await withTimeout(verifyWithGateway(provider, reference), 6000);
     return Boolean(v?.ok);
   }

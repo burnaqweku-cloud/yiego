@@ -15,13 +15,15 @@
 import { initializePaystackTransaction } from "./paystack.ts";
 import { flutterwaveConfigured, flutterwaveIsTestKey, initializeFlutterwavePayment, verifyFlutterwaveByReference } from "./flutterwave.ts";
 import { initializeKoraCharge, koraConfigured, koraIsTestKey, koraLiveReady, verifyKoraCharge } from "./kora.ts";
+import { checkMoolrePayment, createMoolreLink } from "./moolre.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
-export type Gateway = "paystack" | "flutterwave" | "kora";
-export const GATEWAY_LABEL: Record<Gateway, string> = { paystack: "Paystack", flutterwave: "Flutterwave", kora: "Kora" };
+export type Gateway = "paystack" | "flutterwave" | "kora" | "moolre";
+export const GATEWAY_LABEL: Record<Gateway, string> = { paystack: "Paystack", flutterwave: "Flutterwave", kora: "Kora", moolre: "Moolre" };
 
 export function gatewayConfigured(g: Gateway): boolean {
+  if (g === "moolre") return false; // Moolre is not on the gateway switch: see tryMoolre below.
   return g === "paystack" ? Boolean(Deno.env.get("PAYSTACK_SECRET_KEY")?.trim()) : g === "flutterwave" ? flutterwaveConfigured() : koraConfigured();
 }
 export function gatewayIsTestKey(g: Gateway): boolean {
@@ -71,6 +73,26 @@ export interface CheckoutStart {
 
 const webhookUrl = (g: Gateway) => `${(Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "")}/functions/v1/${g}-webhook`;
 
+/* Moolre (5 Dec 2026, owner: "everybody should be able to pay with Moolre ... just like it is with Paystack"): with
+   site_settings 'moolre' on for this payer (phase1.moolre_on_for; a guest counts as "everyone"), the payment goes
+   through Moolre instead of the gateway switch, on our site and in agents' stores alike (Moolre's own pay page, like
+   Paystack's, is the owner's accepted exception; we pass no name of ours). If Moolre gives no link, the payment goes
+   the usual way. It is settled by moolre-webhook through phase1.moolre_settle. */
+async function tryMoolre(supabase: Db, input: { payerUserId: string | null | undefined; email: string; amount: number; reference: string; callbackUrl?: string; metadata?: Record<string, unknown> }): Promise<CheckoutStart | null> {
+  const m = input.metadata ?? {};
+  if (!["guest_data_purchase", "wallet_deposit", "agent_subscription"].includes(String(m.purpose ?? ""))) return null;
+  try {
+    const { data: on } = await supabase.rpc("moolre_on_for", { p_user: input.payerUserId ?? null });
+    if (on !== true) return null;
+    const redirect = input.callbackUrl ? `${input.callbackUrl}${input.callbackUrl.includes("?") ? "&" : "?"}gw=moolre&pay=${encodeURIComponent(input.reference)}` : undefined;
+    const r = await createMoolreLink({ amount: input.amount, reference: input.reference, email: input.email || "stores@datayego.com", redirect, callback: webhookUrl("moolre") });
+    if (!r.ok || !r.link) return null;
+    return { ok: true, status: 200, gateway: "moolre", test: false, authorizationUrl: r.link, accessCode: null, message: null, payload: r.payload };
+  } catch {
+    return null;
+  }
+}
+
 /** Start a payment on whichever gateway resolveGateway picks. The reference is ours and is the
  *  same on every gateway, so every existing lookup by provider_reference keeps working. */
 export async function startCheckout(supabase: Db, input: {
@@ -84,6 +106,8 @@ export async function startCheckout(supabase: Db, input: {
   customerPhone?: string | null;
   metadata?: Record<string, unknown>;
 }): Promise<CheckoutStart> {
+  const moolre = await tryMoolre(supabase, input);
+  if (moolre) return moolre;
   const { gateway, test } = await resolveGateway(supabase, input.payerUserId, input.amount);
   if (gateway === "flutterwave") {
     const r = await initializeFlutterwavePayment({ ...input, metadata: { ...(input.metadata ?? {}), gateway, test } });
@@ -102,6 +126,7 @@ export interface GatewayVerification { ok: boolean; status: string; amount: numb
 
 /** Ask a non-Paystack gateway whether OUR reference was paid. (Paystack keeps its own verify path.) */
 export async function verifyWithGateway(gateway: Exclude<Gateway, "paystack">, reference: string): Promise<GatewayVerification> {
+  if (gateway === "moolre") { const v = await checkMoolrePayment(reference); return { ok: v.ok, status: v.state, amount: v.amount, currency: "GHS", transactionId: v.transactionId, payload: v.payload }; }
   if (gateway === "flutterwave") { const v = await verifyFlutterwaveByReference(reference); return { ok: v.ok, status: v.status, amount: v.amount, currency: v.currency, transactionId: v.transactionId, payload: v.payload }; }
   const v = await verifyKoraCharge(reference); return { ok: v.ok, status: v.status, amount: v.amount, currency: v.currency, transactionId: v.transactionId, payload: v.payload };
 }

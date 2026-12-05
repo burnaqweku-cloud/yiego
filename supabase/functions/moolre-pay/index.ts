@@ -3,9 +3,9 @@
      { action: "order", orderReference }   pay a signed-in buyer's prepared data order (as order-payment-action pay_paystack)
      { action: "deposit", amount }         wallet top-up (as create-wallet-deposit)
      { action: "status", reference }       the payer's own Moolre payment: asks Moolre and settles it if it was paid
-   Not for this buyer (switch off for them, an order placed in an agent's store, or a store's own customer, who must
-   never see our name): the request is handed on unchanged, with the buyer's own sign-in, to the usual function
-   (order-payment-action / create-wallet-deposit), so the site never has to choose again.
+   Everyone the switch lets in pays here, agents' stores included (owner, 5 Dec 2026: "just like it is with Paystack";
+   a store buyer comes back to the store's own address). Anyone the switch leaves out is handed on unchanged, with
+   their own sign-in, to the usual function (order-payment-action / create-wallet-deposit).
    If Moolre does not hand back a payment link, the payment is marked failed and the buyer goes the usual way too.
    The customer pays our price plus the same 4% fee as Paystack. Our payment record is written before the link is
    made, so a payment can never arrive without one. Paid is decided only by Moolre's own answer (moolre-webhook or the
@@ -73,11 +73,16 @@ Deno.serve(async (req) => {
     const unavailable = await maintenanceError(supabase, user.id, token);
     if (unavailable) return jsonResponse({ error: unavailable, code: "maintenance_active" }, { status: 503 });
     const { data: allowed } = await supabase.rpc("moolre_on_for", { p_user: user.id });
-    const { data: prof } = await supabase.from("profiles").select("home_store_id").eq("id", user.id).maybeSingle();
     const usual = () => action === "order"
       ? passOn("order-payment-action", token, { action: "pay_paystack", orderReference: body.orderReference })
       : passOn("create-wallet-deposit", token, { amount: body.amount });
-    if (allowed !== true || prof?.home_store_id) return await usual();
+    if (allowed !== true) return await usual();
+    /** A store's own address (phase1.store_address), as https://…, or null. */
+    const storeHome = async (agentId: string): Promise<string | null> => {
+      const { data: addr } = await supabase.rpc("store_address", { p_agent: agentId });
+      const a = typeof addr === "string" ? addr.trim().toLowerCase() : "";
+      return /^[a-z0-9.-]+\.[a-z]{2,}(\/s\/[a-z0-9-]+)?$/.test(a) ? `https://${a}` : null;
+    };
     const email = user.email || "stores@datayego.com";
 
     if (action === "order") {
@@ -86,7 +91,6 @@ Deno.serve(async (req) => {
       if (!orderReference) return jsonResponse({ error: "Order ID is required" }, { status: 400 });
       const { data: order } = await supabase.from("orders").select("id, order_reference, user_id, agent_id, recipient_phone, amount, currency, status, payment_status, payment_expires_at, is_open").eq("order_reference", orderReference).maybeSingle();
       if (!order) return jsonResponse({ error: "Order not found" }, { status: 404 });
-      if (order.agent_id) return await usual();
       if (order.user_id !== user.id) return jsonResponse({ error: "This order is not available for payment" }, { status: 403 });
       if (order.payment_status === "succeeded") return jsonResponse({ error: "This order has already been paid" }, { status: 409 });
       if (!order.is_open || (order.payment_expires_at && new Date(order.payment_expires_at).getTime() <= Date.now())) return jsonResponse({ error: "This order has expired or is closed" }, { status: 410 });
@@ -95,7 +99,13 @@ Deno.serve(async (req) => {
       const feeAmount = paystackFee(baseAmount);
       const chargeAmount = paystackTotal(baseAmount);
       const reference = newRef("YGMO");
-      const redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(orderReference)}&type=order&gw=moolre&pay=${encodeURIComponent(reference)}`;
+      // Back to where they bought: an agent's own buy to the dashboard, a store buyer to the store, everyone else to us.
+      let redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(orderReference)}&type=order&gw=moolre&pay=${encodeURIComponent(reference)}`;
+      if (order.agent_id) {
+        const { data: own } = await supabase.from("agents").select("id").eq("id", order.agent_id).eq("user_id", user.id).maybeSingle();
+        const home = own ? null : await storeHome(order.agent_id);
+        redirect = own ? `${SITE()}/agent/orders` : home ? `${home}/success?reference=${encodeURIComponent(orderReference)}` : redirect;
+      }
       const { data: intent, error: intentError } = await supabase.from("payment_intents").insert({ provider: "moolre", purpose: "guest_data_purchase", status: "pending", user_id: user.id, order_id: order.id, amount: chargeAmount, currency: "GHS", provider_reference: reference, metadata: { gateway: "moolre", orderReference, checkoutType: "prepared_order", baseAmount, feeAmount } }).select("id").single();
       if (intentError || !intent) return jsonResponse({ error: "Could not start the payment" }, { status: 500 });
       const link = await createMoolreLink({ amount: chargeAmount, reference, email, redirect, callback: CALLBACK() }).catch(() => null);
@@ -115,7 +125,10 @@ Deno.serve(async (req) => {
     const { data: wallet } = await supabase.from("wallets").select("id").eq("user_id", user.id).maybeSingle();
     if (!wallet) return jsonResponse({ error: "Wallet not found" }, { status: 404 });
     const reference = newRef("YGDEPMO");
-    const redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(reference)}&type=deposit&gw=moolre`;
+    let redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(reference)}&type=deposit&gw=moolre`;
+    // A store's own customer comes back to the store's account page, as with Paystack.
+    const { data: prof } = await supabase.from("profiles").select("home_store_id").eq("id", user.id).maybeSingle();
+    if (prof?.home_store_id) { const home = await storeHome(prof.home_store_id); if (home) redirect = `${home}/account?deposit=${encodeURIComponent(reference)}`; }
     const feeAmount = paystackFee(amount);
     const chargeAmount = paystackTotal(amount);
     const { data: intent, error: intentError } = await supabase.from("payment_intents").insert({ provider: "moolre", purpose: "wallet_deposit", status: "pending", user_id: user.id, wallet_id: wallet.id, amount, currency: "GHS", provider_reference: reference, metadata: { gateway: "moolre", callbackUrl: redirect, chargedAmount: chargeAmount, feeAmount } }).select("id").single();
