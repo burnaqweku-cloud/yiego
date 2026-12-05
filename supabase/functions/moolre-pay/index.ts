@@ -1,12 +1,16 @@
 /* Starts a payment through Moolre, for the people phase1.moolre_on_for() lets through (site_settings 'moolre':
-   off | admins | everyone; the site asks phase1.my_moolre_checkout() before choosing this function).
+   off | master | admins | everyone; the site asks phase1.my_moolre_checkout() before choosing this function).
      { action: "order", orderReference }   pay a signed-in buyer's prepared data order (as order-payment-action pay_paystack)
      { action: "deposit", amount }         wallet top-up (as create-wallet-deposit)
      { action: "status", reference }       the payer's own Moolre payment: asks Moolre and settles it if it was paid
+   Not for this buyer (switch off for them, an order placed in an agent's store, or a store's own customer, who must
+   never see our name): the request is handed on unchanged, with the buyer's own sign-in, to the usual function
+   (order-payment-action / create-wallet-deposit), so the site never has to choose again.
+   If Moolre does not hand back a payment link, the payment is marked failed and the buyer goes the usual way too.
    The customer pays our price plus the same 4% fee as Paystack. Our payment record is written before the link is
    made, so a payment can never arrive without one. Paid is decided only by Moolre's own answer (moolre-webhook or the
    status action), and settled once by phase1.moolre_settle. */
-import { handleOptions, jsonResponse } from "../_shared/cors.ts";
+import { corsHeaders, handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { paystackFee, paystackTotal } from "../_shared/fees.ts";
 import { maintenanceError } from "../_shared/maintenance.ts";
@@ -16,7 +20,18 @@ import { moolreReceived } from "../_shared/moolreCore.ts";
 const SITE = () => (Deno.env.get("SITE_URL") ?? Deno.env.get("APP_URL") ?? "https://datayego.com").replace(/\/$/, "");
 const CALLBACK = () => `${(Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "")}/functions/v1/moolre-webhook`;
 const newRef = (prefix: string) => `${prefix}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`.toUpperCase();
-const LINK_FAILED = "We couldn't open the payment page. Please try again.";
+
+/** Hands the request to the usual payment function with the buyer's own sign-in and returns its answer as it is. */
+async function passOn(fn: "order-payment-action" | "create-wallet-deposit", token: string, body: Record<string, unknown>): Promise<Response> {
+  const anon = Deno.env.get("SUPABASE_ANON_KEY");
+  const r = await fetch(`${(Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "")}/functions/v1/${fn}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(anon ? { apikey: anon } : {}) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(55_000),
+  });
+  return new Response(await r.text(), { status: r.status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
 
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -58,15 +73,20 @@ Deno.serve(async (req) => {
     const unavailable = await maintenanceError(supabase, user.id, token);
     if (unavailable) return jsonResponse({ error: unavailable, code: "maintenance_active" }, { status: 503 });
     const { data: allowed } = await supabase.rpc("moolre_on_for", { p_user: user.id });
-    if (allowed !== true) return jsonResponse({ error: "This payment option is not available. Please try again.", code: "moolre_off" }, { status: 403 });
+    const { data: prof } = await supabase.from("profiles").select("home_store_id").eq("id", user.id).maybeSingle();
+    const usual = () => action === "order"
+      ? passOn("order-payment-action", token, { action: "pay_paystack", orderReference: body.orderReference })
+      : passOn("create-wallet-deposit", token, { amount: body.amount });
+    if (allowed !== true || prof?.home_store_id) return await usual();
     const email = user.email || "stores@datayego.com";
 
     if (action === "order") {
       await supabase.rpc("close_expired_unpaid_orders");
       const orderReference = String(body.orderReference ?? "").trim().toUpperCase();
       if (!orderReference) return jsonResponse({ error: "Order ID is required" }, { status: 400 });
-      const { data: order } = await supabase.from("orders").select("id, order_reference, user_id, recipient_phone, amount, currency, status, payment_status, payment_expires_at, is_open").eq("order_reference", orderReference).maybeSingle();
+      const { data: order } = await supabase.from("orders").select("id, order_reference, user_id, agent_id, recipient_phone, amount, currency, status, payment_status, payment_expires_at, is_open").eq("order_reference", orderReference).maybeSingle();
       if (!order) return jsonResponse({ error: "Order not found" }, { status: 404 });
+      if (order.agent_id) return await usual();
       if (order.user_id !== user.id) return jsonResponse({ error: "This order is not available for payment" }, { status: 403 });
       if (order.payment_status === "succeeded") return jsonResponse({ error: "This order has already been paid" }, { status: 409 });
       if (!order.is_open || (order.payment_expires_at && new Date(order.payment_expires_at).getTime() <= Date.now())) return jsonResponse({ error: "This order has expired or is closed" }, { status: 410 });
@@ -81,7 +101,7 @@ Deno.serve(async (req) => {
       const link = await createMoolreLink({ amount: chargeAmount, reference, email, redirect, callback: CALLBACK() }).catch(() => null);
       if (!link?.ok || !link.link) {
         await supabase.from("payment_intents").update({ status: "failed", metadata: { gateway: "moolre", orderReference, checkoutType: "prepared_order", baseAmount, feeAmount, linkError: link?.code ?? "no_answer" } }).eq("id", intent.id);
-        return jsonResponse({ error: LINK_FAILED }, { status: 502 });
+        return await usual(); // Moolre did not give a link: pay the usual way instead of failing
       }
       await supabase.from("payment_intents").update({ authorization_url: link.link }).eq("id", intent.id);
       await supabase.from("orders").update({ payment_arrangement: "self", selected_payment_method: "paystack", payment_provider: "moolre", paystack_reference: reference, updated_at: new Date().toISOString() }).eq("id", order.id);
@@ -95,12 +115,7 @@ Deno.serve(async (req) => {
     const { data: wallet } = await supabase.from("wallets").select("id").eq("user_id", user.id).maybeSingle();
     if (!wallet) return jsonResponse({ error: "Wallet not found" }, { status: 404 });
     const reference = newRef("YGDEPMO");
-    let redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(reference)}&type=deposit&gw=moolre`;
-    const { data: prof } = await supabase.from("profiles").select("home_store_id").eq("id", user.id).maybeSingle();
-    if (prof?.home_store_id) {
-      const { data: st } = await supabase.from("agents").select("slug, custom_domain, custom_domain_status").eq("id", prof.home_store_id).maybeSingle();
-      if (st) { const host = st.custom_domain && st.custom_domain_status === "active" ? st.custom_domain : `${st.slug}.datayego.com`; redirect = `https://${host}/account?deposit=${encodeURIComponent(reference)}`; }
-    }
+    const redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(reference)}&type=deposit&gw=moolre`;
     const feeAmount = paystackFee(amount);
     const chargeAmount = paystackTotal(amount);
     const { data: intent, error: intentError } = await supabase.from("payment_intents").insert({ provider: "moolre", purpose: "wallet_deposit", status: "pending", user_id: user.id, wallet_id: wallet.id, amount, currency: "GHS", provider_reference: reference, metadata: { gateway: "moolre", callbackUrl: redirect, chargedAmount: chargeAmount, feeAmount } }).select("id").single();
@@ -108,7 +123,7 @@ Deno.serve(async (req) => {
     const link = await createMoolreLink({ amount: chargeAmount, reference, email, redirect, callback: CALLBACK() }).catch(() => null);
     if (!link?.ok || !link.link) {
       await supabase.from("payment_intents").update({ status: "failed", metadata: { gateway: "moolre", callbackUrl: redirect, chargedAmount: chargeAmount, feeAmount, linkError: link?.code ?? "no_answer" } }).eq("id", intent.id);
-      return jsonResponse({ error: LINK_FAILED }, { status: 502 });
+      return await usual(); // Moolre did not give a link: pay the usual way instead of failing
     }
     await supabase.from("payment_intents").update({ authorization_url: link.link }).eq("id", intent.id);
     return jsonResponse({ status: "success", data: { authorizationUrl: link.link, reference, gateway: "moolre", chargedAmount: chargeAmount, feeAmount } });
