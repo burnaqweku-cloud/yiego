@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { createHmac } from "node:crypto";
+import {
+  moolreEventName, moolreLinkBody, moolreSignatureHeader, parseMoolreSignature, readMoolreStatus, safeMoolreLink,
+  storableMoolreCallback, verifyMoolreSignature,
+} from "../../supabase/functions/_shared/moolreCore";
+
+/* Moolre step 1 (5 Dec 2026): supabase/functions/_shared/moolreCore.ts */
+const SECRET = "test-secret-not-real";
+const body = JSON.stringify({ status: 1, code: "P01", data: { txstatus: 1, externalref: "YG-ABC", amount: "10.40" }, event: "payment.succeeded" });
+
+describe("Moolre callback signature", () => {
+  it("accepts Moolre's own signature over '<t>.<raw body>'", async () => {
+    const t = 1_800_000_000;
+    const v1 = createHmac("sha256", SECRET).update(`${t}.${body}`).digest("hex");
+    expect(await verifyMoolreSignature(body, `t=${t},v1=${v1}`, SECRET, t + 10)).toBe(true);
+    expect(await moolreSignatureHeader(body, SECRET, t)).toBe(`t=${t},v1=${v1}`);
+  });
+
+  it("refuses a changed body, a wrong secret, an old or future timestamp and junk headers", async () => {
+    const t = 1_800_000_000;
+    const header = await moolreSignatureHeader(body, SECRET, t);
+    expect(await verifyMoolreSignature(body.replace("10.40", "1040.00"), header, SECRET, t)).toBe(false);
+    expect(await verifyMoolreSignature(body, header, "other", t)).toBe(false);
+    expect(await verifyMoolreSignature(body, header, SECRET, t + 301)).toBe(false);
+    expect(await verifyMoolreSignature(body, header, SECRET, t - 301)).toBe(false);
+    for (const h of [null, "", "t=abc,v1=00", `v1=${"a".repeat(64)}`, `t=${t}`, `t=${t},v1=${"z".repeat(64)}`]) {
+      expect(await verifyMoolreSignature(body, h, SECRET, t)).toBe(false);
+    }
+    expect(await verifyMoolreSignature(body, header, "", t)).toBe(false);
+  });
+
+  it("parses the header in any order", () => {
+    expect(parseMoolreSignature(` v1=${"A".repeat(64)} , t=12 `)).toEqual({ t: 12, v1: "a".repeat(64) });
+  });
+});
+
+describe("Moolre payment status", () => {
+  it("is paid only for txstatus 1 on exactly our reference with an amount", () => {
+    expect(readMoolreStatus({ status: 1, data: { txstatus: 1, externalref: "YG-1", amount: "5.20", transactionid: "31772290" } }, "YG-1"))
+      .toEqual({ paid: true, state: "paid", amount: 5.2, transactionId: "31772290" });
+    expect(readMoolreStatus({ data: { txstatus: 1, externalref: "YG-2", amount: "5.20" } }, "YG-1").paid).toBe(false);
+    expect(readMoolreStatus({ data: { txstatus: 1, externalref: "YG-1", amount: "0" } }, "YG-1").paid).toBe(false);
+  });
+
+  it("keeps unknown outcomes pending, never failed", () => {
+    expect(readMoolreStatus({ status: 1, code: "SS07", data: { txstatus: 3 } }, "YG-1").state).toBe("not_found");
+    expect(readMoolreStatus({ data: { txstatus: 0, externalref: "YG-1" } }, "YG-1").state).toBe("pending");
+    expect(readMoolreStatus({ data: { txstatus: 2, externalref: "YG-1" } }, "YG-1").state).toBe("failed");
+    expect(readMoolreStatus({ status: 0, code: "TP18" }, "YG-1").state).toBe("unknown");
+    expect(readMoolreStatus(null, "YG-1").state).toBe("unknown");
+  });
+});
+
+describe("Moolre payment links", () => {
+  it("builds a one-payment link body with the amount to two decimals", () => {
+    expect(moolreLinkBody({ amount: 10.4, reference: "YG-1", email: "a@b.co", account: "11079206079136", redirect: "https://datayego.com/payment/success" })).toEqual({
+      type: 1, amount: "10.40", currency: "GHS", email: "a@b.co", externalref: "YG-1", reusable: "0", accountnumber: "11079206079136",
+      redirect: "https://datayego.com/payment/success",
+    });
+    expect(() => moolreLinkBody({ amount: 0, reference: "YG-1", email: "a@b.co", account: "1" })).toThrow();
+    expect(() => moolreLinkBody({ amount: 5, reference: "", email: "a@b.co", account: "1" })).toThrow();
+  });
+
+  it("only sends payers to Moolre's own https pages", () => {
+    expect(safeMoolreLink("https://pos.moolre.com/RZWs1yB6")).toBe("https://pos.moolre.com/RZWs1yB6");
+    for (const bad of ["http://pos.moolre.com/x", "https://moolre.com.evil.io/x", "https://evilmoolre.com/x", "javascript:alert(1)", null]) expect(safeMoolreLink(bad)).toBeNull();
+  });
+});
+
+describe("Moolre callbacks as stored", () => {
+  it("never keeps the secret Moolre echoes back", () => {
+    const stored = storableMoolreCallback({ event: "payment.succeeded", data: { externalref: "YG-1", secret: "s3cret" } });
+    expect(JSON.stringify(stored)).not.toContain("s3cret");
+    expect((stored.data as Record<string, unknown>).externalref).toBe("YG-1");
+  });
+
+  it("names the event, falling back to the code", () => {
+    expect(moolreEventName({ event: "payment.failed" })).toBe("payment.failed");
+    expect(moolreEventName({ code: "P01" })).toBe("payment.succeeded");
+    expect(moolreEventName({ code: "P02" })).toBe("payment.failed");
+    expect(moolreEventName({ event: "<script>" })).toBe("unknown");
+  });
+});
