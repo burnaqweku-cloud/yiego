@@ -20,6 +20,12 @@ describe("profit on delivered orders", () => {
     expect(profitParts(today).map((x) => x.label)).toEqual(["sales", "supplier cost", "agents' earnings", "checkout fees", "Paystack charges"]);
     expect(profitParts(month).map((x) => x.label)).toContain("parent agents' share");
     expect(profitParts(month).map((x) => x.label)).toContain("Kora charges");
+    // 5 Dec 2026: Moolre's listed fees are their own line, never counted twice as "other".
+    const moolre = { ...today, other_charges: 26.81, moolre_charges: 26.81, profit: Math.round((5.2 - 26.81) * 100) / 100 };
+    expect(profitParts(moolre).map((x) => x.label)).toContain("Moolre charges");
+    expect(profitParts(moolre).map((x) => x.label)).not.toContain("other payment charges");
+    expect(total(moolre)).toBe(moolre.profit);
+    expect(paymentCharges(moolre)).toBeCloseTo(28.18, 2);
     expect(profitParts({ ...today, sales: 0, supplier_cost: 0, agent_earnings: 0, checkout_fees: 0, paystack_charges: 0, profit: 0 }).map((x) => x.label)).toEqual(["sales", "supplier cost"]);
   });
 });

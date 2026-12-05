@@ -79,7 +79,7 @@ export default function AdminFinanceV2() {
     const stock = num("stock_services");
     if (stock !== 0) supplierLines.push({ code: "stock_services", name: "Result checker stock", amount: stock, reportedAt: null, reported: true });
     const owed: Line[] = balances.filter((x) => x.kind === "liability").map((x) => ({ code: x.code, name: x.name, amount: Number(x.balance) }));
-    const bank = num("bank"), capital = num("outside_funding"), kora = kor.held.total, moolre = mool.held.balance;
+    const bank = num("bank"), capital = num("outside_funding"), kora = kor.held.total, moolre = mool.held.net;
     return { bank, capital, kora, moolre, supplierLines, owed, ...financeProfit({ bank, paystack: ps.held.total, kora, moolre, suppliers: supplierLines, owed, capital }) };
   }, [balances, suppliers, ps.held, kor.held, mool.held]);
 
@@ -109,7 +109,17 @@ export default function AdminFinanceV2() {
           <span className="block">Pending: {formatGHS(kor.held?.pending ?? 0)}</span>
           {kor.reading?.read_at && <span className="block">Kora read {when(kor.reading.read_at)}</span>}
         </>} />
-        <Stat label="Money at Moolre" value={<Money value={view.moolre} />} icon={PiggyBank} note={mool.held ? `Moolre read ${when(mool.held.readAt)}` : undefined} />
+        {/* Moolre lists a fee on every payment but (5 Dec 2026) had not taken any off its balance. We count them as taken
+            (owner: "keep treating it that way"); these lines show the owner when Moolre really takes them, or that it never does. */}
+        <Stat label="Money at Moolre" value={<Money value={view.moolre} />} icon={PiggyBank} note={mool.held ? <>
+          <span className="block">Moolre shows: {formatGHS(mool.held.balance)}</span>
+          {mool.held.feesListed > 0 && <>
+            <span className="block">Moolre fees on payments: {formatGHS(mool.held.feesListed)}</span>
+            <span className="block">Taken by Moolre so far: {formatGHS(mool.held.feesTaken)}</span>
+            <span className="block">Not taken yet (we count it as gone): −{formatGHS(mool.held.feesPending)}</span>
+          </>}
+          <span className="block">Moolre read {when(mool.held.readAt)}</span>
+        </> : undefined} />
         <Stat label="At suppliers" value={<Money value={view.supplierTotal} />} icon={Store} tone="warn" note={`${view.supplierLines.length} suppliers`} />
         <Stat label="Money we owe" value={<Money value={view.owedTotal} />} icon={Wallet} tone="bad" />
         <Stat label="Profit" value={<Money value={view.profit} />} icon={TrendingUp} tone={view.profit >= 0 ? "good" : "bad"} note={(() => {
@@ -164,7 +174,7 @@ export default function AdminFinanceV2() {
     <RecordPartnerCapitalModal open={putIn} onClose={() => setPutIn(false)} actorId={actor} onDone={() => void load()} />
     <TakeOutModal open={out} onClose={() => setOut(false)} onDone={refresh} profit={view?.profit ?? null} />
     <MoveFromKoraModal open={moveIn} onClose={() => setMoveIn(false)} onDone={refresh} view={view ? { bank: view.bank, capital: view.capital, kora: view.kora, profit: view.profit } : null} />
-    <MoveFromMoolreModal open={moveMoolre} onClose={() => setMoveMoolre(false)} onDone={refresh} view={view ? { bank: view.bank, capital: view.capital, moolre: view.moolre } : null} />
+    <MoveFromMoolreModal open={moveMoolre} onClose={() => setMoveMoolre(false)} onDone={refresh} view={view && mool.held ? { bank: view.bank, capital: view.capital, moolre: mool.held.balance } : null} />
   </div>;
 }
 

@@ -4,6 +4,8 @@
 export interface OrdersProfit {
   delivered: number; sales: number; supplier_cost: number; agent_earnings: number; parent_share: number; partner_commission: number;
   checkout_fees: number; paystack_charges: number; kora_charges: number; other_charges: number;
+  /** The Moolre part of other_charges: the fee + network fee Moolre lists on each payment (5 Dec 2026). */
+  moolre_charges?: number;
   no_cost_recorded: number; no_charge_recorded: number; profit: number;
 }
 
@@ -22,7 +24,9 @@ export function profitParts(p: OrdersProfit): ProfitPart[] {
     { label: "checkout fees", amount: n(p.checkout_fees), sign: 1 },
     { label: "Paystack charges", amount: n(p.paystack_charges), sign: -1 },
     { label: "Kora charges", amount: n(p.kora_charges), sign: -1 },
-    { label: "other payment charges", amount: n(p.other_charges), sign: -1 },
+    { label: "Moolre charges", amount: n(p.moolre_charges), sign: -1 },
+    // other_charges includes Moolre's; only what is left is shown as "other".
+    { label: "other payment charges", amount: Math.round((n(p.other_charges) - n(p.moolre_charges)) * 100) / 100, sign: -1 },
   ];
   return parts.filter((x, i) => i < 2 || Math.abs(x.amount) >= 0.005);
 }
