@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { serviceTexts } from "./texts.ts";
 import { deliveryOf, jobIdOf, reasonOf, withoutText } from "./delivery.ts";
+import { moolreCheck, moolreLink, moolreOn } from "./moolre.ts";
 
 /* DY Services: paying for a service order with Paystack, and sending what was bought.
    The database owns every rule (stock, prices, who gets which PIN, and that a payment delivers once).
@@ -10,6 +11,9 @@ import { deliveryOf, jobIdOf, reasonOf, withoutText } from "./delivery.ts";
      { action: "refund", orderId, reason } + admin sign-in                  send the money back through Paystack
      (no action)                                                            OtessData's webhook: re-check open AFA registrations
    This function is self-contained on purpose: it shares no code with the data checkout, so changing one can never break the other.
+   (The one exception is the Moolre protocol, ../_shared/moolreCore.ts, pure and tested.) Since 5 Dec 2026 Moolre takes the payment
+   instead of Paystack whenever the Moolre switch is on for the buyer (moolre.ts; payment_method 'moolre'); Paystack stays the
+   fallback when Moolre gives no link. Moolre has no refunds: those go to the wallet or are sent by hand and recorded.
    (texts.ts beside it holds only the wording of the texts; delivery.ts reads the SMS provider's delivery reports.) */
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-yiego-internal-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -192,7 +196,10 @@ Deno.serve(async (req) => {
       const { data: work, error } = await db.rpc("service_outbox_claim");
       if (error) return json({ error: error.message }, 500);
       let confirmed = 0, sent = 0;
-      for (const reference of ((work?.check ?? []) as string[]).slice(0, 25)) { if ((await checkPayment(db, reference)) === "delivered") confirmed += 1; }
+      const toCheck = ((work?.check ?? []) as string[]).slice(0, 25);
+      const { data: methods } = toCheck.length ? await db.from("service_orders").select("pay_reference, payment_method").in("pay_reference", toCheck) : { data: [] };
+      const viaMoolre = new Set(((methods ?? []) as { pay_reference: string; payment_method: string }[]).filter((m) => m.payment_method === "moolre").map((m) => m.pay_reference));
+      for (const reference of toCheck) { if ((await (viaMoolre.has(reference) ? moolreCheck(db, reference) : checkPayment(db, reference))) === "delivered") confirmed += 1; }
       // Anything the checks above just delivered is picked up on the next run (two minutes at most); the buyer already sees it on screen.
       for (const o of (work?.deliver ?? []) as Delivered[]) {
         // Every PIN goes in the text, five to a text; a very large order gets one text saying where they are. The wording
@@ -266,10 +273,18 @@ Deno.serve(async (req) => {
       const { data: o, error } = await db.rpc("service_checkout_start", { p_user: userId, p_product: String(body.productCode ?? ""), p_qty: Number(body.quantity ?? 1), p_phone: phone, p_email: email || null, p_device: typeof body.deviceId === "string" ? body.deviceId : null,
         ...(body.details && typeof body.details === "object" ? { p_details: body.details } : {}), ...(typeof body.store === "string" && body.store ? { p_store: body.store.slice(0, 80) } : {}) });
       if (error || !o) return json({ error: friendly(error?.message, "We couldn't start this order. Please try again.") }, 400);
+      const back = `${/^https:\/\/[a-z0-9.-]+$/i.test(String(o.site ?? "")) ? o.site : SITE}/services/order/${o.token}`;
+      // Moolre first when its switch is on for this buyer; the order is marked 'moolre' before the link exists, so the payment is booked to Moolre.
+      if (await moolreOn(db, userId)) {
+        const { error: marked } = await db.from("service_orders").update({ payment_method: "moolre" }).eq("id", o.id).is("paid_at", null);
+        const link = marked ? null : await moolreLink(db, { amount: Number(o.total), reference: o.pay_reference, email: userEmail ?? (o.email || "stores@datayego.com"), redirect: back });
+        if (link) return json({ status: "success", data: { authorizationUrl: link, token: o.token, reference: o.reference, total: o.total } });
+        if (!marked) await db.from("service_orders").update({ payment_method: "paystack" }).eq("id", o.id).is("paid_at", null);
+      }
       const sub = Deno.env.get("PAYSTACK_SUBACCOUNT")?.trim();
       const init = await paystack("/transaction/initialize", { method: "POST", body: JSON.stringify({
         email: userEmail ?? (o.email || `${o.phone}@guest.datayego.com`), amount: Math.round(Number(o.total) * 100), reference: o.pay_reference, currency: "GHS", channels: ["card", "mobile_money"],
-        callback_url: `${/^https:\/\/[a-z0-9.-]+$/i.test(String(o.site ?? "")) ? o.site : SITE}/services/order/${o.token}`, metadata: { purpose: "service_purchase", orderReference: o.reference, product: o.name },
+        callback_url: back, metadata: { purpose: "service_purchase", orderReference: o.reference, product: o.name },
         ...(sub ? { subaccount: sub, bearer: "subaccount" } : {}) }) });
       if (!init.ok || !init.payload?.status || !init.payload?.data?.authorization_url) {
         await db.rpc("service_checkout_abort", { p_order: o.id });
@@ -281,9 +296,9 @@ Deno.serve(async (req) => {
     if (action === "confirm") {
       const token = String(body.token ?? "");
       if (!/^[0-9a-f-]{36}$/i.test(token)) return json({ error: "Order not found" }, 404);
-      const { data: row } = await db.from("service_orders").select("pay_reference, paid_at").eq("token", token).maybeSingle();
+      const { data: row } = await db.from("service_orders").select("pay_reference, paid_at, payment_method").eq("token", token).maybeSingle();
       if (!row) return json({ error: "Order not found" }, 404);
-      if (!row.paid_at && row.pay_reference) await checkPayment(db, row.pay_reference);
+      if (!row.paid_at && row.pay_reference) await (row.payment_method === "moolre" ? moolreCheck(db, row.pay_reference) : checkPayment(db, row.pay_reference));
       const { data: view } = await db.rpc("service_order_view", { p_token: token });
       return json({ status: "success", data: view });
     }
@@ -294,6 +309,7 @@ Deno.serve(async (req) => {
       if (role?.role !== "master") return json({ error: "Only the owner can refund" }, 403);
       const { data: o } = await db.from("service_orders").select("id, reference, pay_reference, payment_method, status, paid_at").eq("id", String(body.orderId ?? "")).maybeSingle();
       if (!o || !o.paid_at || o.status === "refunded") return json({ error: "This order can't be refunded" }, 409);
+      if (o.payment_method === "moolre") return json({ error: "This order was paid through Moolre, which has no refunds. Refund it to their wallet, or send the money by MoMo and record it below." }, 409);
       if (o.payment_method !== "paystack" || !o.pay_reference) return json({ error: "This order was paid from the wallet. Refund it to the wallet instead." }, 409);
       const reason = String(body.reason ?? "Refund").slice(0, 200);
       const refund = await paystack("/refund", { method: "POST", body: JSON.stringify({ transaction: o.pay_reference, merchant_note: reason }) });

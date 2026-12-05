@@ -2,11 +2,14 @@ import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { initializePaystackTransaction, makePaystackReference } from "../_shared/paystack.ts";
 import { paystackFee, paystackTotal } from "../_shared/fees.ts";
+import { moolreFirst } from "../_shared/moolreFirst.ts";
 
 /* A sub-agent pays their parent's monthly fee. { months, coupon? } -> Paystack link. The fee goes to the parent;
    DataYego keeps only the processor fee added on top. A parent whose own plan has lapsed does not block their
    agents from renewing (the parent's store being closed is the parent's problem, not the sub's); only a parent the
-   admin has suspended, or who has closed the programme, stops renewals. */
+   admin has suspended, or who has closed the programme, stops renewals.
+   Since 5 Dec 2026 Moolre takes the payment when its switch is on for the payer (moolreFirst); Paystack otherwise,
+   or when Moolre gives no link. A Moolre payment is settled by moolre-webhook -> phase1.moolre_settle -> network_fee_paid. */
 Deno.serve(async (req) => {
   const options = handleOptions(req); if (options) return options;
   if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, { status: 405 });
@@ -36,10 +39,15 @@ Deno.serve(async (req) => {
     const fee = paystackFee(base); const charge = paystackTotal(base);
     const reference = makePaystackReference("YGNET");
     const site = (Deno.env.get("SITE_URL") ?? "https://datayego.com").replace(/\/$/, "");
-    const init = await initializePaystackTransaction({ email: auth.user.email, amount: charge, reference, currency: "GHS", callbackUrl: `${site}/agent?paid=1`, metadata: { purpose: "network_fee", agentId: agent.id, parentAgentId: parent.id, months, baseAmount: base, fee, couponId } });
-    if (!init.ok || !init.payload?.status) return jsonResponse({ error: init.payload?.message ?? "Could not start payment" }, { status: 502 });
-    const { error } = await supabase.from("payment_intents").insert({ provider: "paystack", purpose: "network_fee", status: "pending", user_id: auth.user.id, amount: charge, currency: "GHS", provider_reference: reference, authorization_url: init.payload.data.authorization_url, metadata: { accessCode: init.payload.data.access_code, agent_id: agent.id, parent_agent_id: parent.id, months, baseAmount: base, feeAmount: fee, coupon_id: couponId, percent_off: percentOff } });
+    const moolre = await moolreFirst({ payerUserId: auth.user.id, amount: charge, reference, email: auth.user.email, redirect: `${site}/agent?paid=1` });
+    let url = moolre; let accessCode: string | null = null;
+    if (!url) {
+      const init = await initializePaystackTransaction({ email: auth.user.email, amount: charge, reference, currency: "GHS", callbackUrl: `${site}/agent?paid=1`, metadata: { purpose: "network_fee", agentId: agent.id, parentAgentId: parent.id, months, baseAmount: base, fee, couponId } });
+      if (!init.ok || !init.payload?.status) return jsonResponse({ error: init.payload?.message ?? "Could not start payment" }, { status: 502 });
+      url = init.payload.data.authorization_url; accessCode = init.payload.data.access_code ?? null;
+    }
+    const { error } = await supabase.from("payment_intents").insert({ provider: moolre ? "moolre" : "paystack", purpose: "network_fee", status: "pending", user_id: auth.user.id, amount: charge, currency: "GHS", provider_reference: reference, authorization_url: url, metadata: { accessCode, agent_id: agent.id, parent_agent_id: parent.id, months, baseAmount: base, feeAmount: fee, coupon_id: couponId, percent_off: percentOff } });
     if (error) return jsonResponse({ error: error.message }, { status: 500 });
-    return jsonResponse({ authorizationUrl: init.payload.data.authorization_url, amount: charge, base, fee, months, parent: parent.store_name, percentOff });
+    return jsonResponse({ authorizationUrl: url, amount: charge, base, fee, months, parent: parent.store_name, percentOff });
   } catch (e) { return jsonResponse({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 500 }); }
 });
