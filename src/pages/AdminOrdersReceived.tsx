@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ClipboardCopy, Download, Infinity as InfinityIcon, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import { adminDatabase, formatAdminDate } from "@/lib/admin-data";
 import { formatGHS } from "@/lib/format";
 import { exactOrderReference, findAdminOrder } from "@/lib/admin-order-search";
 import { csvText } from "@/lib/csv";
+import { NUMBER_CHECK, RETRY_ALL_GAP_MS, readRetryAnswer, summaryLine, whyNotRetry, type FreshOrder, type RetryAllSummary } from "@/lib/retryAll";
 
 /* Orders received, drilled in: every order behind one of the cards on the
    Orders page, for the same day or range. */
@@ -23,8 +24,7 @@ type Source = "all" | "platform" | "agents";
 type Stage = "all" | "in_progress" | "awaiting_refund" | "verification" | "number_check" | "review" | "no_float";
 const NO_FLOAT = /insufficient (wallet )?balance|insufficient funds|low balance/i;
 // 5 Dec 2026 (owner): DataSika refuses with "number_check_unavailable" when it cannot check the number with MTN. Nothing is
-// charged, so these get their own tab instead of sitting in Needs review, and Retry is safe.
-const NUMBER_CHECK = /^number_check_unavailable/i;
+// charged, so these get their own tab instead of sitting in Needs review, and Retry is safe (NUMBER_CHECK in lib/retryAll).
 const FAILED_STATUSES = new Set(["failed", "rejected", "cancelled", "canceled"]);
 // "Awaiting refund": the supplier failed it but has not refunded yet; nothing can happen until they do (then it moves on by itself).
 const awaitingRefund = (o: Row) => o.status === "processing" && FAILED_STATUSES.has((o.supplier_status ?? "").toLowerCase());
@@ -76,6 +76,16 @@ export default function AdminOrdersReceived() {
 
   const [tick, setTick] = useState(0);
   const [retrying, setRetrying] = useState<string | null>(null);
+  // "Retry all" on the Number check tab (lib/retryAll): one order at a time, each read again just before it is sent.
+  const [bulk, setBulk] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [lastRun, setLastRun] = useState<string | null>(null);
+  const stopRef = useRef(false);
+  useEffect(() => {
+    if (!bulk) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [bulk]);
   // "Try another supplier" on a row: every active supplier that sells that order's bundle, other than the current one.
   const [supplierOptions, setSupplierOptions] = useState<{ code: string; name: string; product_ids: Set<string> }[]>([]);
   useEffect(() => {
@@ -107,6 +117,40 @@ export default function AdminOrdersReceived() {
     if (r.data?.result?.status === "failed_needs_review") return toast.error(`Not sent: ${(r.data.result.reason ?? "supplier refused").replace(/_/g, " ")}`);
     if (r.data?.result?.status === "delivered") window.__lovableEvents?.track?.("project.data_bundle_delivered", { network: o.networks?.name ?? "Unknown", source: "supplier_fulfillment" });
     toast.success(`${o.order_reference} sent to the supplier.`); setTick((t) => t + 1);
+  };
+  // Retry all (5 Dec 2026, owner: "one by one and securely ... no duplicates"). Oldest first. Before each send the order
+  // is read again and skipped unless it is still a paid number-check refusal with nothing at the supplier; the next
+  // order waits for the server's answer plus a short gap; the run stops on any answer it cannot read (that order may
+  // have reached the supplier) or when the supplier has no money. The server's own send guards apply to every send.
+  const retryAll = async (orders: Row[]) => {
+    if (bulk || retrying) return;
+    const queue = [...orders].sort((a, b) => a.paid_at.localeCompare(b.paid_at));
+    if (!queue.length) return;
+    const suppliers = [...new Set(queue.map((o) => o.suppliers?.name ?? "the supplier"))].join(" / ");
+    if (!window.confirm(`Send all ${queue.length} order${queue.length === 1 ? "" : "s"} to ${suppliers} again, one at a time?\n\n${suppliers} charged nothing for them. Each order is checked again just before it is sent, and the run stops at the first problem.`)) return;
+    stopRef.current = false; setLastRun(null);
+    const sum: RetryAllSummary = { sent: 0, refused: 0, skipped: 0, stopped: null };
+    for (let i = 0; i < queue.length; i++) {
+      const o = queue[i];
+      if (stopRef.current) { sum.stopped = "you pressed Stop"; break; }
+      setBulk({ done: i, total: queue.length, current: o.order_reference });
+      const fresh = await db().from("orders").select("status, payment_status, failure_reason, supplier_order_reference, supplier_purchase_id, admin_resolution_status, send_lock_until").eq("id", o.id).maybeSingle() as { data: FreshOrder | null; error: { message: string } | null };
+      if (fresh.error) { sum.stopped = `could not check ${o.order_reference}`; break; }
+      if (whyNotRetry(fresh.data)) { sum.skipped++; continue; }
+      setRetrying(o.id);
+      let answer: Parameters<typeof readRetryAnswer>[0];
+      try { answer = await supabase.functions.invoke<{ error?: string; result?: { status?: string; reason?: string } }>("admin-order-action", { body: { action: "retry", orderReference: o.order_reference } }); }
+      catch (e) { answer = { error: { message: e instanceof Error ? e.message : "no answer" } }; }
+      setRetrying(null);
+      const out = readRetryAnswer(answer);
+      if (out.kind === "stop") { sum.stopped = `${o.order_reference}: ${out.reason}. Check it before trying again.`; break; }
+      if (out.kind === "sent") sum.sent++; else if (out.kind === "refused") sum.refused++; else sum.skipped++;
+      if (i < queue.length - 1) await new Promise((r) => setTimeout(r, RETRY_ALL_GAP_MS));
+    }
+    setBulk(null);
+    const line = summaryLine(sum); setLastRun(line);
+    if (sum.stopped) toast.error(`Retry all: ${line}`); else toast.success(`Retry all: ${line}`);
+    setTick((t) => t + 1);
   };
   useEffect(() => {
     let mounted = true; setLoading(true);
@@ -169,6 +213,16 @@ export default function AdminOrdersReceived() {
         {bucket === "waiting" && (
           <div className="mb-2"><Segmented<Stage> value={stage} onChange={(v) => set("stage", v)} options={[{ value: "all", label: `All (${waitingRows.length})` }, ...stageCounts.filter((x) => x.n > 0).map((x) => ({ value: x.st, label: `${STAGE_LABEL[x.st]} (${x.n})` }))]} /></div>
         )}
+        {bucket === "waiting" && stage === "number_check" && (() => {
+          const todo = list.filter((o) => stageOf(o) === "number_check");
+          if (!todo.length && !bulk && !lastRun) return null;
+          return <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-border px-3 py-2 text-[12px] text-muted-foreground">
+            {bulk
+              ? <><span className="font-semibold text-foreground">Sending {bulk.done + 1} of {bulk.total}</span><span>· {bulk.current}</span><span className="text-faint-foreground">one at a time, keep this page open</span><Button size="sm" variant="ghost" className="ml-auto" onClick={() => { stopRef.current = true; }}>Stop</Button></>
+              : <>{todo.length > 0 && <Button size="sm" variant="primary" disabled={retrying !== null} onClick={() => void retryAll(todo)}><RotateCcw size={12} />Retry all ({todo.length})</Button>}
+                <span>{lastRun ? `Last run: ${lastRun}` : "Sends them again one at a time, oldest first. Each is checked just before it goes."}</span></>}
+          </div>;
+        })()}
         <ul className="divide-y divide-white/[0.06]">
           {!loading && list.length === 0 && <li className="py-5 text-center text-[12px] text-faint-foreground">Nothing here for this filter.</li>}
           {list.map((o) => (
@@ -180,11 +234,11 @@ export default function AdminOrdersReceived() {
               <div className="flex max-w-[55%] flex-col items-end gap-1.5 text-right">
                 <p className="text-[12.5px] font-semibold tabular-nums">{formatGHS(Number(o.amount))}</p>
                 <Pill tone={o.status === "delivered" ? "good" : o.status === "refunded" ? "bad" : "warn"}>{o.status === "delivered" ? "delivered" : o.status === "refunded" ? "refunded" : o.admin_resolution_status === "awaiting_verification" ? "verification" : o.admin_resolution_status === "wrong_network" ? "wrong network" : o.status.startsWith("failed") ? "review" : awaitingRefund(o) ? "awaiting refund" : "in progress"}</Pill>
-                {canTryElsewhere(o) && (() => { const others = supplierOptions.filter((x) => x.code !== o.suppliers?.code && x.product_ids.has(o.product_id ?? "")); return others.length ? <select value="" disabled={retrying !== null} onChange={(e) => { const x = others.find((y) => y.code === e.target.value); if (x) void trySupplier(o, x.code, x.name); }} className="max-w-full rounded-full border border-border bg-transparent px-2 py-1 text-[11.5px] text-foreground disabled:opacity-50" aria-label={`Try another supplier for ${o.order_reference}`}><option value="">{retrying === o.id ? "Sending…" : "Try another supplier…"}</option>{others.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</select> : null; })()}
+                {canTryElsewhere(o) && (() => { const others = supplierOptions.filter((x) => x.code !== o.suppliers?.code && x.product_ids.has(o.product_id ?? "")); return others.length ? <select value="" disabled={retrying !== null || bulk !== null} onChange={(e) => { const x = others.find((y) => y.code === e.target.value); if (x) void trySupplier(o, x.code, x.name); }} className="max-w-full rounded-full border border-border bg-transparent px-2 py-1 text-[11.5px] text-foreground disabled:opacity-50" aria-label={`Try another supplier for ${o.order_reference}`}><option value="">{retrying === o.id ? "Sending…" : "Try another supplier…"}</option>{others.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</select> : null; })()}
                 <div className="flex flex-wrap justify-end gap-1.5">
                   {/* 17 Nov 2026: no Refund button in this list (it was for a payment problem that is over; refunds are on the
                       order page). Retry only where the supplier refused the order: Needs review, Number check and Supplier no money. */}
-                  {(stageOf(o) === "review" || stageOf(o) === "number_check" || stageOf(o) === "no_float") && <Button size="sm" variant="ghost" aria-label={`Retry ${o.order_reference}`} disabled={retrying !== null} onClick={() => void retry(o)}><RotateCcw size={11} />{retrying === o.id ? "Sending…" : "Retry"}</Button>}
+                  {(stageOf(o) === "review" || stageOf(o) === "number_check" || stageOf(o) === "no_float") && <Button size="sm" variant="ghost" aria-label={`Retry ${o.order_reference}`} disabled={retrying !== null || bulk !== null} onClick={() => void retry(o)}><RotateCcw size={11} />{retrying === o.id ? "Sending…" : "Retry"}</Button>}
                 </div>
               </div>
             </li>))}
