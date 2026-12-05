@@ -47,6 +47,11 @@ describe("agreed refund policy", () => {
     expect(calculateRefundQuote({ ...kora, policy: "full" })).toMatchObject({ method: "kora", policy: "full", paid: 14.04, processingFee: 0, refund: 14.04 });
     expect(() => calculateRefundQuote(kora)).toThrow("only to Paystack");
   });
+  it("refunds a Moolre payment in full (wallet or recorded MoMo), never with a fee deduction", () => {
+    const moolre = { ...base, gateway: "moolre" as const, paidPesewas: 426, feePesewas: undefined, orderAmount: 4.1 };
+    expect(calculateRefundQuote({ ...moolre, policy: "full" })).toMatchObject({ method: "moolre", policy: "full", paid: 4.26, processingFee: 0, refund: 4.26 });
+    expect(() => calculateRefundQuote(moolre)).toThrow("only to Paystack");
+  });
   it("still names Paystack when no gateway is given", () => {
     expect(calculateRefundQuote({ ...base, policy: "full" }).method).toBe("paystack");
   });

@@ -7,7 +7,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatGHS } from "@/lib/format";
 import type { RefundQuote } from "../../../supabase/functions/_shared/refundPolicy";
 
-type Preview = { quote: RefundQuote; alternative: RefundQuote | null; reducedEnabled: boolean; blockedReason: string | null; channelBlockedReason?: string | null };
+type Preview = { quote: RefundQuote; alternative: RefundQuote | null; reducedEnabled: boolean; blockedReason: string | null; channelBlockedReason?: string | null;
+  /** Paid through Moolre (no refunds there): whether the customer has a wallet to refund to. */
+  moolre?: { wallet: boolean } | null };
 /** The reason the server gave. A refused request carries it in the response body, which the client does not unpack by itself. */
 async function serverReason(err: unknown, data?: { error?: string } | null): Promise<string> {
   if (data?.error) return data.error;
@@ -38,8 +40,10 @@ export default function RefundDialog({ reference, manual = false, fullOnly = fal
     return () => { active = false; };
   }, [reference]);
   const quote = reduced ? preview?.alternative : preview?.quote;
-  const customerMessage = quote ? `Your order ${reference} can be refunded. ${quote.verificationHold ? "You can instead wait for MTN verification and delivery. " : ""}${quote.policy === "mtn_verification_fee" ? `You paid ${formatGHS(quote.paid)}. Paystack's processing fee is ${formatGHS(quote.processingFee)}. If you choose and agree to this refund, you receive ${formatGHS(quote.refund)}.` : `A full refund of ${formatGHS(quote.refund)} returns ${quote.method === "wallet" ? "to your DataYego wallet, without a new fee" : quote.method === "kora" && !manual ? "to the mobile money or card you paid with, usually within 24 to 48 working hours" : "to your original payment channel"}.`}` : "";
+  const customerMessage = quote ? `Your order ${reference} can be refunded. ${quote.verificationHold ? "You can instead wait for MTN verification and delivery. " : ""}${quote.policy === "mtn_verification_fee" ? `You paid ${formatGHS(quote.paid)}. Paystack's processing fee is ${formatGHS(quote.processingFee)}. If you choose and agree to this refund, you receive ${formatGHS(quote.refund)}.` : `A full refund of ${formatGHS(quote.refund)} returns ${quote.method === "wallet" || (quote.method === "moolre" && !manual) ? "to your DataYego wallet, without a new fee" : quote.method === "moolre" ? "to your mobile money" : quote.method === "kora" && !manual ? "to the mobile money or card you paid with, usually within 24 to 48 working hours" : "to your original payment channel"}.`}` : "";
   const viaKora = quote?.method === "kora" && !manual;
+  // Moolre has no refunds: the refund goes to the customer's wallet, or is sent by MoMo and recorded (manual).
+  const viaMoolre = quote?.method === "moolre";
   const channelBlock = !manual ? preview?.channelBlockedReason ?? null : null;
   const confirm = async () => {
     if (!quote || busy) return;
@@ -48,7 +52,7 @@ export default function RefundDialog({ reference, manual = false, fullOnly = fal
       body: { action: "refund", orderReference: reference, policy: quote.policy, expectedRefund: quote.refund, reason: reason.trim() || "Refund approved",
         supplierCreditConfirmed: credit, supplierCreditNote: credit ? creditNote.trim() || "Ticked by admin: supplier credited our balance back" : creditNote,
         customerAccepted: accepted, customerAcceptanceNote: accepted ? acceptanceNote.trim() || "Ticked by admin: customer accepted this refund" : acceptanceNote,
-        ...(manual ? { manual: true, manualReference: transferReference } : {}) },
+        ...(manual ? { manual: true, manualReference: transferReference } : viaMoolre ? { toWallet: true } : {}) },
     });
     const why = err || data?.error || data?.status !== "refunded" ? await serverReason(err, data) : "";
     setBusy(false);
@@ -74,9 +78,11 @@ export default function RefundDialog({ reference, manual = false, fullOnly = fal
       {reduced && <div className="space-y-2"><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Customer requested and accepted this exact reduced refund</label><textarea aria-label="Customer acceptance record" className="onyx-field" value={acceptanceNote} onChange={(e) => setAcceptanceNote(e.target.value)} maxLength={500} placeholder="Record informed agreement, amount and support reference (optional)" /></div>}
       {quote && !fullOnly && <label className="block space-y-2 text-sm"><span>Refund reason (optional)</span><textarea className="onyx-field" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>}
       {manual && <label className="block space-y-2 text-sm"><span>Transfer reference — money already sent in full</span><input className="onyx-field" value={transferReference} onChange={(e) => setTransferReference(e.target.value)} maxLength={120} /></label>}
+      {viaMoolre && !manual && !channelBlock && <p className="text-sm leading-6 text-muted-foreground">Paid through Moolre, which has no refunds. Confirming puts the full amount back in the customer's DataYego wallet. To send it to their mobile money instead, send it from your Moolre wallet, then use "Mark refunded manually".</p>}
+      {viaMoolre && manual && <p className="text-sm leading-6 text-muted-foreground">Paid through Moolre. Send the full amount from your Moolre wallet to the customer's mobile money first, then enter that transfer's reference.</p>}
       {viaKora && !channelBlock && <p className="text-sm leading-6 text-muted-foreground">Paid through Kora. Confirming sends the money back through Kora; the customer gets it within 24 to 48 working hours.</p>}
       {(error || preview?.blockedReason || channelBlock) && <p role="alert" className="text-sm leading-6 text-danger">{error || preview?.blockedReason || channelBlock}</p>}
-      <footer className="flex justify-end gap-2"><Button variant="quiet" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={disabled} onClick={() => void confirm()}>{busy ? <Loader2 className="animate-spin" /> : <RotateCcw />}{manual ? "Record refund" : fullOnly ? "Process refund" : "Confirm refund"}</Button></footer>
+      <footer className="flex justify-end gap-2"><Button variant="quiet" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={disabled} onClick={() => void confirm()}>{busy ? <Loader2 className="animate-spin" /> : <RotateCcw />}{manual ? "Record refund" : viaMoolre ? "Refund to their wallet" : fullOnly ? "Process refund" : "Confirm refund"}</Button></footer>
     </div>
   </Modal>;
 }

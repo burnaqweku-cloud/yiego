@@ -1,6 +1,6 @@
 export type RefundPolicy = "full" | "mtn_verification_fee";
 export type RefundQuote = {
-  method: "wallet" | "paystack" | "kora";
+  method: "wallet" | "paystack" | "kora" | "moolre";
   policy: RefundPolicy;
   paid: number;
   processingFee: number;
@@ -14,8 +14,9 @@ export function calculateRefundQuote(input: {
   wallet: boolean; orderAmount: number; paidPesewas?: number;
   feePesewas?: number; verificationHold: boolean; supplierAttemptOpen: boolean;
   supplierPurchased: boolean; policy: RefundPolicy; reducedEnabled: boolean;
-  /** Which gateway took the payment. Kora refunds are always the full amount paid. */
-  gateway?: "paystack" | "kora";
+  /** Which gateway took the payment. Kora refunds are always the full amount paid. Moolre has no refunds at all:
+   *  its orders go back to the customer's wallet or are sent by MoMo and recorded, always in full. */
+  gateway?: "paystack" | "kora" | "moolre";
 }): RefundQuote {
   if (input.supplierAttemptOpen) throw new Error("Supplier funds must be resolved before refunding.");
   const orderPesewas = Math.round(input.orderAmount * 100);
@@ -28,7 +29,7 @@ export function calculateRefundQuote(input: {
   const paid = input.paidPesewas;
   if (paid === undefined || !Number.isSafeInteger(paid) || paid < orderPesewas) throw new Error("Verified payment amount is unavailable.");
   if (input.policy === "mtn_verification_fee") {
-    if (input.gateway === "kora") throw new Error("Fee deduction applies only to Paystack payments. Use a full refund.");
+    if (input.gateway === "kora" || input.gateway === "moolre") throw new Error("Fee deduction applies only to Paystack payments. Use a full refund.");
     if (!input.reducedEnabled) throw new Error("Fee-excluding refunds are not activated. Use a full refund.");
     if (!input.verificationHold) throw new Error("Fee deduction applies only to MTN verification holds.");
     const fee = input.feePesewas;

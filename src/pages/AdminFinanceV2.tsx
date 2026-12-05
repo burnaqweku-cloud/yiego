@@ -12,6 +12,7 @@ import { estimateProfitAfterPendingFees, financeProfit, isHealthyInFlight, profi
 import { usePaystackHeld } from "@/lib/usePaystackHeld";
 import { useAuth } from "@/store/auth-context";
 import { useKoraHeld } from "@/lib/useKoraHeld";
+import { useMoolreHeld } from "@/lib/moolreHoldings";
 import PaymentGatewayCard from "@/components/admin/PaymentGatewayCard";
 
 interface Balance { code: string; name: string; kind: string; balance: number | string }
@@ -28,11 +29,12 @@ export default function AdminFinanceV2() {
   const [isMaster, setIsMaster] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [topup, setTopup] = useState(false); const [putIn, setPutIn] = useState(false); const [out, setOut] = useState(false); const [moveIn, setMoveIn] = useState(false);
+  const [topup, setTopup] = useState(false); const [putIn, setPutIn] = useState(false); const [out, setOut] = useState(false); const [moveIn, setMoveIn] = useState(false); const [moveMoolre, setMoveMoolre] = useState(false);
   const [inFlight, setInFlight] = useState<InFlightOrder[]>([]);
   const [inFlightReady, setInFlightReady] = useState(false);
   const ps = usePaystackHeld(!!user);
   const kor = useKoraHeld(!!user);
+  const mool = useMoolreHeld(!!user);
 
   const load = useCallback(async () => {
     setLoading(true); setFailed(false); setInFlightReady(false);
@@ -65,10 +67,10 @@ export default function AdminFinanceV2() {
     setIsMaster(role.data === "master"); setLoading(false);
   }, [actor]);
   useEffect(() => { void load(); }, [load]);
-  const refresh = () => { void load(); void ps.load(); void kor.load(); };
+  const refresh = () => { void load(); void ps.load(); void kor.load(); void mool.load(); };
 
   const view = useMemo(() => {
-    if (!balances || !ps.held || !kor.held) return null;
+    if (!balances || !ps.held || !kor.held || !mool.held) return null;
     const num = (code: string) => Number(balances.find((x) => x.code === code)?.balance ?? 0);
     const supplierLines: (Line & { reportedAt: string | null; reported: boolean })[] = suppliers.map((s) => ({
       code: s.code, name: s.name, amount: s.confirmed_balance != null ? Number(s.confirmed_balance) : num(`float_${s.code}`), reportedAt: s.confirmed_at, reported: s.confirmed_balance != null,
@@ -77,24 +79,25 @@ export default function AdminFinanceV2() {
     const stock = num("stock_services");
     if (stock !== 0) supplierLines.push({ code: "stock_services", name: "Result checker stock", amount: stock, reportedAt: null, reported: true });
     const owed: Line[] = balances.filter((x) => x.kind === "liability").map((x) => ({ code: x.code, name: x.name, amount: Number(x.balance) }));
-    const bank = num("bank"), capital = num("outside_funding"), kora = kor.held.total;
-    return { bank, capital, kora, supplierLines, owed, ...financeProfit({ bank, paystack: ps.held.total, kora, suppliers: supplierLines, owed, capital }) };
-  }, [balances, suppliers, ps.held, kor.held]);
+    const bank = num("bank"), capital = num("outside_funding"), kora = kor.held.total, moolre = mool.held.balance;
+    return { bank, capital, kora, moolre, supplierLines, owed, ...financeProfit({ bank, paystack: ps.held.total, kora, moolre, suppliers: supplierLines, owed, capital }) };
+  }, [balances, suppliers, ps.held, kor.held, mool.held]);
 
   return <div className="space-y-6">
     <AdminPageHeader title="Finance" description={ps.reading ? `Paystack read ${when(ps.reading.read_at)}` : "Bank, Paystack, suppliers, debts and profit."}
       action={<div className="flex flex-wrap gap-2">
-        <Button variant="ghost" size="sm" onClick={refresh} aria-label="Refresh"><RefreshCw size={14} className={loading || ps.loading || kor.loading ? "animate-spin" : ""} /></Button>
+        <Button variant="ghost" size="sm" onClick={refresh} aria-label="Refresh"><RefreshCw size={14} className={loading || ps.loading || kor.loading || mool.loading ? "animate-spin" : ""} /></Button>
         {isMaster && <Button size="sm" onClick={() => setTopup(true)}>Record top-up</Button>}
         {isMaster && <Button variant="soft" size="sm" onClick={() => setOut(true)}><Minus size={14} />Take money out</Button>}
         {isMaster && <Button variant="soft" size="sm" onClick={() => setMoveIn(true)}><ArrowDownToLine size={14} />Move from Kora</Button>}
+        {isMaster && <Button variant="soft" size="sm" onClick={() => setMoveMoolre(true)}><ArrowDownToLine size={14} />Move from Moolre</Button>}
         {isMaster && <Button variant="soft" size="sm" onClick={() => setPutIn(true)}><Plus size={14} />Partner put in</Button>}
       </div>} />
 
     {failed && <div role="alert" className="border-l-2 border-danger bg-danger/10 p-4 text-sm text-danger">Our records could not be loaded, so no totals are shown.</div>}
     {!failed && !view && <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
-      {loading || ps.loading || kor.loading ? <span className="text-muted-foreground">Loading bank, supplier, Paystack and Kora balances…</span>
-        : <><span className="text-danger">{!kor.held ? "Kora" : "Paystack"}'s figure could not be fully read, so no totals are shown.</span><Button variant="ghost" size="sm" onClick={refresh}><RefreshCw size={14} />Try again</Button></>}
+      {loading || ps.loading || kor.loading || mool.loading ? <span className="text-muted-foreground">Loading bank, supplier, Paystack, Kora and Moolre balances…</span>
+        : <><span className="text-danger">{!kor.held ? "Kora" : !mool.held ? "Moolre" : "Paystack"}'s figure could not be fully read, so no totals are shown.</span><Button variant="ghost" size="sm" onClick={refresh}><RefreshCw size={14} />Try again</Button></>}
     </div>}
 
     {view && ps.held && <>
@@ -106,6 +109,7 @@ export default function AdminFinanceV2() {
           <span className="block">Pending: {formatGHS(kor.held?.pending ?? 0)}</span>
           {kor.reading?.read_at && <span className="block">Kora read {when(kor.reading.read_at)}</span>}
         </>} />
+        <Stat label="Money at Moolre" value={<Money value={view.moolre} />} icon={PiggyBank} note={mool.held ? `Moolre read ${when(mool.held.readAt)}` : undefined} />
         <Stat label="At suppliers" value={<Money value={view.supplierTotal} />} icon={Store} tone="warn" note={`${view.supplierLines.length} suppliers`} />
         <Stat label="Money we owe" value={<Money value={view.owedTotal} />} icon={Wallet} tone="bad" />
         <Stat label="Profit" value={<Money value={view.profit} />} icon={TrendingUp} tone={view.profit >= 0 ? "good" : "bad"} note={(() => {
@@ -130,7 +134,7 @@ export default function AdminFinanceV2() {
         })()} />
       </StatGrid>
       <p className="break-words text-xs leading-5 tabular-nums text-muted-foreground">
-        Bank {formatGHS(view.bank)} + Paystack {formatGHS(ps.held.total)}{view.kora !== 0 ? <> + Kora {formatGHS(view.kora)}</> : null} + suppliers {formatGHS(view.supplierTotal)} − owed {formatGHS(view.owedTotal)} − capital {formatGHS(view.capital)} = <span className="font-semibold text-foreground">{formatGHS(view.profit)}</span>
+        Bank {formatGHS(view.bank)} + Paystack {formatGHS(ps.held.total)}{view.kora !== 0 ? <> + Kora {formatGHS(view.kora)}</> : null}{view.moolre !== 0 ? <> + Moolre {formatGHS(view.moolre)}</> : null} + suppliers {formatGHS(view.supplierTotal)} − owed {formatGHS(view.owedTotal)} − capital {formatGHS(view.capital)} = <span className="font-semibold text-foreground">{formatGHS(view.profit)}</span>
       </p>
 
       <Panel title="At suppliers" icon={Store} note={`total ${formatGHS(view.supplierTotal)}`}>
@@ -160,6 +164,7 @@ export default function AdminFinanceV2() {
     <RecordPartnerCapitalModal open={putIn} onClose={() => setPutIn(false)} actorId={actor} onDone={() => void load()} />
     <TakeOutModal open={out} onClose={() => setOut(false)} onDone={refresh} profit={view?.profit ?? null} />
     <MoveFromKoraModal open={moveIn} onClose={() => setMoveIn(false)} onDone={refresh} view={view ? { bank: view.bank, capital: view.capital, kora: view.kora, profit: view.profit } : null} />
+    <MoveFromMoolreModal open={moveMoolre} onClose={() => setMoveMoolre(false)} onDone={refresh} view={view ? { bank: view.bank, capital: view.capital, moolre: view.moolre } : null} />
   </div>;
 }
 
@@ -188,6 +193,36 @@ function MoveFromKoraModal({ open, onClose, onDone, view }: { open: boolean; onC
         <p>Master balance: {formatGHS(view.bank)} → <b>{formatGHS(view.bank + v)}</b></p>
         <p>Capital: stays <b>{formatGHS(view.capital)}</b></p>
         <p className="text-faint-foreground">Kora shows {formatGHS(view.kora)} now. Send the money from Kora first: Kora's own figure takes off the amount and its charge, so nothing else is needed.</p>
+      </div>}
+      <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || !(v > 0)} onClick={() => void submit()}>{busy ? "Saving…" : "Record"}</Button></div>
+    </div>
+  </Modal>;
+}
+
+/* The business's own money moved from Moolre to the master balance (5 Dec 2026), the same way as Kora: Moolre's figure
+   here is read live from Moolre, so it already went down by the amount and Moolre's charge. Only the amount that reached
+   the master balance is recorded; capital stays the same (finance_move_from_moolre). */
+function MoveFromMoolreModal({ open, onClose, onDone, view }: { open: boolean; onClose: () => void; onDone: () => void; view: { bank: number; capital: number; moolre: number } | null }) {
+  const [amount, setAmount] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
+  const v = Number(amount) || 0;
+  const submit = async () => {
+    if (!(v > 0)) return toast.error("Enter the amount that reached the master balance.");
+    setBusy(true);
+    const { error } = await db().rpc("finance_move_from_moolre", { p_amount: v, p_note: note.trim() || null });
+    setBusy(false);
+    if (error) return toast.error(error.message.includes("master_admin_required") ? "Only the master admin, signed in with the two-step check, can record this." : "Not recorded. Refresh and check before trying again.");
+    toast.success(`${formatGHS(v)} moved from Moolre to the master balance.`);
+    setAmount(""); setNote(""); onDone(); onClose();
+  };
+  return <Modal open={open} onClose={() => { if (!busy) onClose(); }} label="Move money from Moolre">
+    <div className="w-[min(92vw,420px)] space-y-4 p-5"><h2 className="text-lg font-semibold">Move money from Moolre to the master balance</h2>
+      <p className="text-xs leading-5 text-muted-foreground">Withdraw in the Moolre app first. Moolre's balance here goes down by itself, charge included (we read it from Moolre). Record only the amount that reached the master balance. It is not capital.</p>
+      <Field label="Amount that reached the master balance (GH₵)"><input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="300" /></Field>
+      <Field label="Note (optional)"><input className={inputCls} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. for supplier top-up" /></Field>
+      {view && v > 0 && <div className="space-y-0.5 rounded-lg bg-white/[0.03] p-3 text-[12.5px] tabular-nums">
+        <p>Master balance: {formatGHS(view.bank)} → <b>{formatGHS(view.bank + v)}</b></p>
+        <p>Capital: stays <b>{formatGHS(view.capital)}</b></p>
+        <p className="text-faint-foreground">Moolre shows {formatGHS(view.moolre)} now.</p>
       </div>}
       <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || !(v > 0)} onClick={() => void submit()}>{busy ? "Saving…" : "Record"}</Button></div>
     </div>

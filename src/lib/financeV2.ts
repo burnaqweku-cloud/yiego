@@ -67,11 +67,11 @@ export function refundPaidLabel(paidAt: string, now: Date = new Date()) {
   return day(paid) === day(now) ? "Paid today" : `Paid ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Accra" }).format(paid)}`;
 }
 
-export function financeProfit(input: { bank: number; paystack: number; kora?: number; suppliers: Line[]; owed: Line[]; capital: number }) {
+export function financeProfit(input: { bank: number; paystack: number; kora?: number; moolre?: number; suppliers: Line[]; owed: Line[]; capital: number }) {
   const supplierTotal = sum(input.suppliers.map((s) => s.amount));
   const owedTotal = sum(input.owed.map((s) => s.amount));
-  // Kora: provider-reported available + pending GHS, replacing (not adding to) kora_held.
-  const have = sum([input.bank, input.paystack, input.kora ?? 0, supplierTotal]);
+  // Kora and Moolre: each provider's own live balance, replacing (not adding to) kora_held / moolre_held.
+  const have = sum([input.bank, input.paystack, input.kora ?? 0, input.moolre ?? 0, supplierTotal]);
   return { supplierTotal, owedTotal, have, profit: r2(have - owedTotal - input.capital) };
 }
 

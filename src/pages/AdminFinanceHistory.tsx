@@ -25,6 +25,8 @@ export function moneyMoveType(e: Entry): Exclude<Filter, "all"> | "add" {
   return "withdraw";
 }
 const LABEL = { spend: "Business cost", withdraw: "Capital returned", capital_in: "Capital put in", add: "Added to bank", move_in: "Moved from Kora" } as const;
+/** Our own money moved to the master balance comes from Kora or, since 5 Dec 2026, from Moolre. */
+const labelOf = (e: Entry, t: keyof typeof LABEL) => t === "move_in" && e.metadata?.from === "moolre_held" ? "Moved from Moolre" : LABEL[t];
 
 export default function AdminFinanceHistory() {
   const { type } = useParams(); const topups = type === "topups";
@@ -57,7 +59,7 @@ export default function AdminFinanceHistory() {
   const abs = (e: Entry) => Math.abs(Number(e.amount));
 
   return <div className="space-y-5">
-    <AdminPageHeader title={topups ? "Top-up history" : "Money in & out history"} description={topups ? "Every supplier top-up and result-checker stock purchase, its charges and who recorded it." : "Business costs, capital returned, capital put in and our own money moved from Kora."} />
+    <AdminPageHeader title={topups ? "Top-up history" : "Money in & out history"} description={topups ? "Every supplier top-up and result-checker stock purchase, its charges and who recorded it." : "Business costs, capital returned, capital put in and our own money moved from Kora or Moolre."} />
     {error && <div role="alert" className="border-l-2 border-danger bg-danger/10 p-4 text-sm text-danger">Records could not be loaded.</div>}
     {topups ? <StatGrid cols={3}>
       <Stat loading={loading} label="Topped up" value={<Money value={total(() => true, into)} />} note={`${live.length} top-ups`} />
@@ -67,9 +69,9 @@ export default function AdminFinanceHistory() {
       <Stat loading={loading} label="Business costs" value={<Money value={total((e) => moneyMoveType(e) === "spend", abs)} tone="bad" />} note="lowered profit" />
       <Stat loading={loading} label="Capital returned" value={<Money value={total((e) => moneyMoveType(e) === "withdraw", abs)} />} note="profit unchanged" />
       <Stat loading={loading} label="Capital put in" value={<Money value={total((e) => moneyMoveType(e) === "capital_in", abs)} tone="good" />} note="profit unchanged" />
-      <Stat loading={loading} label="Moved from Kora" value={<Money value={total((e) => moneyMoveType(e) === "move_in", abs)} tone="good" />} note="our own money, not capital" />
+      <Stat loading={loading} label="Moved from Kora / Moolre" value={<Money value={total((e) => moneyMoveType(e) === "move_in", abs)} tone="good" />} note="our own money, not capital" />
     </StatGrid>}
-    {!topups && <div className="max-w-xl"><Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "spend", label: "Costs" }, { value: "withdraw", label: "Returned" }, { value: "capital_in", label: "Put in" }, { value: "move_in", label: "From Kora" }]} /></div>}
+    {!topups && <div className="max-w-xl"><Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "spend", label: "Costs" }, { value: "withdraw", label: "Returned" }, { value: "capital_in", label: "Put in" }, { value: "move_in", label: "Moved in" }]} /></div>}
     <Panel title={`${shown.length} record${shown.length === 1 ? "" : "s"}`}>
       <Rows empty={loading ? "Loading…" : "Nothing recorded yet."}>
         {shown.map((e) => {
@@ -77,8 +79,8 @@ export default function AdminFinanceHistory() {
           if (topups) return <Row key={e.id} primary={e.kind === "service_stock" ? "Result checker stock" : suppliers[e.supplier_id ?? ""] ?? "Supplier"} secondary={`${when(e.occurred_at)} · ${by}${e.note ? ` · ${e.note}` : ""}`}
             right={formatGHS(into(e))} rightNote={fee(e) ? `+ ${formatGHS(fee(e))} charges` : "no charges"} />;
           const t = moneyMoveType(e);
-          return <Row key={e.id} primary={e.note || LABEL[t]} secondary={`${when(e.occurred_at)} · ${by}`}
-            right={`${t === "capital_in" || t === "add" || t === "move_in" ? "+" : "−"}${formatGHS(abs(e))}`} rightNote={<Pill tone={t === "spend" ? "bad" : t === "capital_in" || t === "move_in" ? "good" : "muted"}>{LABEL[t]}</Pill>} />;
+          return <Row key={e.id} primary={e.note || labelOf(e, t)} secondary={`${when(e.occurred_at)} · ${by}`}
+            right={`${t === "capital_in" || t === "add" || t === "move_in" ? "+" : "−"}${formatGHS(abs(e))}`} rightNote={<Pill tone={t === "spend" ? "bad" : t === "capital_in" || t === "move_in" ? "good" : "muted"}>{labelOf(e, t)}</Pill>} />;
         })}
       </Rows>
     </Panel>

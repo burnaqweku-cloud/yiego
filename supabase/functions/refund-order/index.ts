@@ -7,6 +7,8 @@ import { initiateKoraRefund, KORA_MIN_REFUND_GHS, koraConfigured, readKoraRefund
      wallet-paid   -> instant wallet credit (atomic DB function)
      Paystack-paid -> real Paystack refund of the full charge (fee incl.)
      Kora-paid     -> real Kora refund of the full charge (13 Nov 2026; minimum GHS 10, reaches the customer in 24-48 working hours)
+     Moolre-paid   -> Moolre has no refund API (5 Dec 2026): the full amount paid back to the customer's DataYego wallet
+                      (toWallet; needs an account) or sent by MoMo from the Moolre wallet and recorded (manual)
      manual hatch  -> admin sends money outside, records the reference
    Modes: auto (the database's own call, proved by the internal secret) only for out-of-stock failures;
           admin (the owner, signed in with 2FA) any eligible order. Nobody else can start a refund.
@@ -111,12 +113,16 @@ Deno.serve(async (req) => {
     // Which gateway took the money: the confirmed payment record says, not the order's checkout choice.
     const { data: paidIntent } = order.wallet_ledger_entry_id ? { data: null } : await supabase.from("payment_intents").select("provider, amount").eq("order_id", order.id).eq("status", "succeeded").order("verified_at", { ascending: false }).limit(1).maybeSingle();
     const viaKora = paidIntent?.provider === "kora";
+    const viaMoolre = paidIntent?.provider === "moolre";
     const reducedPolicy = body.policy === "mtn_verification_fee";
-    if (reducedPolicy && (isAuto || !verificationHold || body.manual === true || order.wallet_ledger_entry_id || !order.paystack_reference || viaKora)) {
+    if (reducedPolicy && (isAuto || !verificationHold || body.manual === true || order.wallet_ledger_entry_id || !order.paystack_reference || viaKora || viaMoolre)) {
       return jsonResponse({ error: "The fee deduction applies only to Paystack orders held for MTN verification" }, { status: 409 });
     }
     const { data: priorRefund } = await supabase.from("order_events").select("id").eq("order_id", order.id).eq("event_type", "refund.completed").limit(1).maybeSingle();
     if (priorRefund) return jsonResponse({ error: "already_refunded" }, { status: 409 });
+    // Moolre cannot send money back: the database's own nudge leaves these to the owner; the owner picks the wallet or a recorded MoMo refund.
+    if (viaMoolre && isAuto) return jsonResponse({ skipped: "moolre_needs_owner" });
+    if (viaMoolre && body.manual !== true && body.toWallet !== true) return jsonResponse({ error: "Moolre has no refunds. Refund it to the customer's wallet, or send it by MoMo and mark it refunded manually." }, { status: 409 });
 
     // One actor at a time: the same lock every supplier send takes.
     const lockNow = new Date();
@@ -134,7 +140,17 @@ Deno.serve(async (req) => {
       refundReference = String(body.manualReference ?? "").trim().slice(0, 120) || null;
       if (!refundReference) return jsonResponse({ error: "manualReference is required for a manual refund" }, { status: 400 });
       method = "manual";
+      if (viaMoolre) refundedAmount = Number(paidIntent?.amount ?? refundedAmount);
       await supabase.from("orders").update({ status: "refunded", payment_status: "refunded", refunded_at: new Date().toISOString(), refund_method: method, refund_reference: refundReference, refund_reason: reason, admin_resolution_status: null, admin_resolution_reason: null, updated_at: new Date().toISOString() }).eq("id", order.id);
+    } else if (viaMoolre) {
+      // toWallet: everything they paid (fee included) back to their DataYego wallet, in one database step.
+      const { data: credited, error } = await supabase.rpc("refund_moolre_order_to_wallet", { p_order_id: order.id, p_reason: reason });
+      if (error) {
+        await release();
+        return jsonResponse({ error: /no_account/.test(error.message) ? "This customer has no account, so there is no wallet to refund to. Send the money by MoMo and mark it refunded manually." : error.message }, { status: 409 });
+      }
+      refundedAmount = Number((credited as { amount?: number } | null)?.amount ?? refundedAmount);
+      method = "wallet";
     } else if (order.wallet_ledger_entry_id) {
       const { error } = await supabase.rpc("refund_order_to_wallet", { p_order_id: order.id, p_reason: reason });
       if (error) { await release(); return jsonResponse({ error: error.message }, { status: 500 }); }
@@ -207,7 +223,7 @@ Deno.serve(async (req) => {
     } catch (e) { await release(); throw e; }
     await release();
 
-    await supabase.from("order_events").insert({ order_id: order.id, event_type: "refund.completed", from_status: order.status, to_status: "refunded", message: `Refunded via ${method}${refundReference ? ` (ref ${refundReference})` : ""}${retainedFee > 0 ? ` — GHS ${refundedAmount.toFixed(2)} after Paystack fee GHS ${retainedFee.toFixed(2)}` : ""} — ${reason}`, metadata: { method, refundReference, adminId, auto: isAuto, ...(reducedPolicy ? { policy: "mtn_verification_fee", refundAmount: refundedAmount, retainedFee, customerAcceptanceNote: String(body.customerAcceptanceNote ?? "").slice(0, 500) } : {}) } });
+    await supabase.from("order_events").insert({ order_id: order.id, event_type: "refund.completed", from_status: order.status, to_status: "refunded", message: `Refunded via ${method}${refundReference ? ` (ref ${refundReference})` : ""}${retainedFee > 0 ? ` — GHS ${refundedAmount.toFixed(2)} after Paystack fee GHS ${retainedFee.toFixed(2)}` : ""} — ${reason}`, metadata: { method, refundReference, adminId, auto: isAuto, ...(viaMoolre ? { gateway: "moolre", refundAmount: refundedAmount } : {}), ...(reducedPolicy ? { policy: "mtn_verification_fee", refundAmount: refundedAmount, retainedFee, customerAcceptanceNote: String(body.customerAcceptanceNote ?? "").slice(0, 500) } : {}) } });
 
     try {
       let to = order.guest_email as string | null;

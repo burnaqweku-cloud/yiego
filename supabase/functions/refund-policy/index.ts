@@ -3,6 +3,7 @@ import { z } from "npm:zod@3.25.76";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { calculateRefundQuote, validateRefundAgreement } from "../_shared/refundPolicy.ts";
 import { KORA_MIN_REFUND_GHS, koraConfigured, verifyKoraCharge } from "../_shared/kora.ts";
+import { checkMoolrePayment } from "../_shared/moolre.ts";
 
 // MTN verification fee deduction: refund-order re-verifies the actual fee, locks the order and books the retained fee.
 const REDUCED_ENABLED = true;
@@ -14,6 +15,8 @@ const Body = z.object({
   supplierCreditConfirmed: z.boolean().optional(), supplierCreditNote: z.string().trim().max(500).optional(),
   customerAccepted: z.boolean().optional(), customerAcceptanceNote: z.string().trim().max(500).optional(),
   manual: z.boolean().optional(), manualReference: z.string().trim().max(120).optional(),
+  // Moolre has no refunds: a Moolre-paid order goes back to the customer's DataYego wallet (or is sent by hand: manual).
+  toWallet: z.boolean().optional(),
 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 const checked = <T>(result: { data: T; error: { message: string } | null }): T => {
@@ -57,9 +60,16 @@ Deno.serve(async (req) => {
     let paidPesewas: number | undefined;
     let feePesewas: number | undefined;
     // Which gateway took the money: the confirmed payment record says, not the order's checkout choice.
-    const paidIntent = wallet ? null : checked(await db.from("payment_intents").select("provider, amount").eq("order_id", order.id).eq("status", "succeeded").order("verified_at", { ascending: false }).limit(1).maybeSingle());
+    const paidIntent = wallet ? null : checked(await db.from("payment_intents").select("provider, amount, provider_reference").eq("order_id", order.id).eq("status", "succeeded").order("verified_at", { ascending: false }).limit(1).maybeSingle());
     const viaKora = paidIntent?.provider === "kora";
-    if (viaKora) {
+    const viaMoolre = paidIntent?.provider === "moolre";
+    if (viaMoolre) {
+      // Moolre-paid: confirm the payment with Moolre itself, by our own reference.
+      const charge = await checkMoolrePayment(String(paidIntent.provider_reference ?? ""));
+      const pesewas = Math.round(charge.amount * 100);
+      if (!charge.ok || !Number.isSafeInteger(pesewas) || Math.abs(pesewas - Math.round(Number(paidIntent.amount) * 100)) > 2) return json({ error: "Verified payment does not match this order" }, 409);
+      paidPesewas = pesewas;
+    } else if (viaKora) {
       // Kora-paid: the order keeps Kora's reference in the same column. Confirm the charge with Kora itself.
       if (!order.paystack_reference) return json({ error: "No supported payment channel found" }, 409);
       if (!koraConfigured()) return json({ error: "Kora is not configured" }, 503);
@@ -84,31 +94,34 @@ Deno.serve(async (req) => {
     const manualRecovery = !hold && b.supplierCreditConfirmed === true && (b.supplierCreditNote?.length ?? 0) >= 5;
     const inputs = { wallet, orderAmount: Number(order.amount), paidPesewas, feePesewas, verificationHold: hold,
       supplierAttemptOpen: unresolved && !manualRecovery, supplierPurchased: purchased || Boolean(last), policy: b.policy, reducedEnabled: REDUCED_ENABLED,
-      gateway: viaKora ? "kora" as const : "paystack" as const };
+      gateway: viaKora ? "kora" as const : viaMoolre ? "moolre" as const : "paystack" as const };
     // Kora will not refund small payments. The money can still be sent by hand and recorded as a manual refund.
     const koraTooSmall = viaKora && (paidPesewas ?? 0) < KORA_MIN_REFUND_GHS * 100;
     const koraBlock = koraTooSmall ? `Kora cannot refund less than GHS ${KORA_MIN_REFUND_GHS}. Send the money yourself, then record it with the manual refund.` : null;
+    // Moolre: the refund goes to the customer's wallet; without an account there is no wallet, so only a recorded MoMo refund.
+    const moolreBlock = viaMoolre && !order.user_id ? "Paid through Moolre, which has no refunds, and this customer has no account, so there is no wallet to refund to. Send the money by MoMo from your Moolre wallet, then use \"Mark refunded manually\"." : null;
     if (b.action === "quote") {
       const fullInputs = { ...inputs, policy: "full" as const, supplierAttemptOpen: false };
       const quote = calculateRefundQuote(fullInputs);
       let alternative = null;
-      if (hold && !wallet && !unresolved && !viaKora) {
+      if (hold && !wallet && !unresolved && !viaKora && !viaMoolre) {
         try { alternative = calculateRefundQuote({ ...inputs, policy: "mtn_verification_fee", reducedEnabled: true }); } catch { /* no guessed fee */ }
       }
       return json({ quote, alternative, reducedEnabled: REDUCED_ENABLED,
         blockedReason: hold && unresolved ? "A supplier purchase is still unresolved. Confirm recovery before any refund." : null,
         // Stops the automatic refund only; a manual refund with a transfer reference is still allowed.
-        channelBlockedReason: koraBlock });
+        channelBlockedReason: koraBlock ?? moolreBlock, moolre: viaMoolre ? { wallet: Boolean(order.user_id) } : null });
     }
     const quote = calculateRefundQuote(inputs);
     validateRefundAgreement(quote, b);
     if (!b.reason || b.expectedRefund === undefined || Math.round(b.expectedRefund * 100) !== Math.round(quote.refund * 100)) return json({ error: "Refresh the quote and confirm its amount and reason" }, 409);
     if (b.manual && (!b.manualReference || b.policy !== "full")) return json({ error: "Manual refunds require a full refund and transfer reference" }, 400);
     if (koraBlock && !b.manual) return json({ error: koraBlock }, 409);
+    if (viaMoolre && !b.manual && (!b.toWallet || moolreBlock)) return json({ error: moolreBlock ?? "Moolre has no refunds. Refund it to the customer's wallet, or send it by MoMo and mark it refunded manually." }, 409);
     // refund-order stays the money authority; it re-verifies the fee and amount before refunding.
     const { data, error } = await db.functions.invoke("refund-order", {
       headers: { Authorization: `Bearer ${token}` },
-      body: { orderReference: order.order_reference, reason: b.reason, ...(b.manual ? { manual: true, manualReference: b.manualReference } : {}),
+      body: { orderReference: order.order_reference, reason: b.reason, ...(b.manual ? { manual: true, manualReference: b.manualReference } : viaMoolre ? { toWallet: true } : {}),
         ...(quote.policy === "mtn_verification_fee" ? { policy: "mtn_verification_fee", refundPesewas: Math.round(quote.refund * 100), customerAcceptanceNote: b.customerAcceptanceNote } : {}) },
     });
     if (error || data?.error) {

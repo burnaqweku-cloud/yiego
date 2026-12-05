@@ -12,6 +12,8 @@ describe("rebuilt finance profit", () => {
   it("partner putting in 500 leaves profit unchanged", () => expect(p({ bank: 1500, capital: 2900 })).toBe(800));
   it("agent payout of 21 (20 sent) raises profit by the 1 fee", () => expect(p({ bank: 980, owed: [{ code: "w", name: "Wallets", amount: 279 }] })).toBe(801));
   it("wallet refund of 10 moves debt only, bank unchanged", () => expect(p({ owed: [{ code: "w", name: "Wallets", amount: 310 }] })).toBe(790));
+  it("counts Moolre's live balance like Kora's", () => expect(financeProfit({ ...base, kora: 50, moolre: 69.68 }).profit).toBe(919.68));
+  it("moving 60 from Moolre to the bank leaves profit unchanged", () => expect(financeProfit({ ...base, bank: 1060, moolre: 9.68 }).profit).toBe(financeProfit({ ...base, moolre: 69.68 }).profit));
 });
 
 const reading = (refunds: { ok: boolean; items: { id: number; status: string; amount: number; deducted: number }[] } | undefined) => ({
