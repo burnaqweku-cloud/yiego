@@ -20,13 +20,16 @@ import { csvText } from "@/lib/csv";
    Orders page, for the same day or range. */
 type Bucket = "all" | "delivered" | "waiting" | "refunded";
 type Source = "all" | "platform" | "agents";
-type Stage = "all" | "in_progress" | "awaiting_refund" | "verification" | "review" | "no_float";
+type Stage = "all" | "in_progress" | "awaiting_refund" | "verification" | "number_check" | "review" | "no_float";
 const NO_FLOAT = /insufficient (wallet )?balance|insufficient funds|low balance/i;
+// 5 Dec 2026 (owner): DataSika refuses with "number_check_unavailable" when it cannot check the number with MTN. Nothing is
+// charged, so these get their own tab instead of sitting in Needs review, and Retry is safe.
+const NUMBER_CHECK = /^number_check_unavailable/i;
 const FAILED_STATUSES = new Set(["failed", "rejected", "cancelled", "canceled"]);
 // "Awaiting refund": the supplier failed it but has not refunded yet; nothing can happen until they do (then it moves on by itself).
 const awaitingRefund = (o: Row) => o.status === "processing" && FAILED_STATUSES.has((o.supplier_status ?? "").toLowerCase());
-const stageOf = (o: Row): Exclude<Stage, "all"> => o.admin_resolution_status === "awaiting_verification" ? "verification" : o.status.startsWith("failed") ? (NO_FLOAT.test(o.failure_reason ?? "") ? "no_float" : "review") : awaitingRefund(o) ? "awaiting_refund" : "in_progress";
-const STAGE_LABEL: Record<Stage, string> = { all: "All", in_progress: "In progress", awaiting_refund: "Awaiting refund", verification: "Verification", review: "Needs review", no_float: "Supplier no money" };
+const stageOf = (o: Row): Exclude<Stage, "all"> => o.admin_resolution_status === "awaiting_verification" ? "verification" : o.status.startsWith("failed") ? (NUMBER_CHECK.test(o.failure_reason ?? "") ? "number_check" : NO_FLOAT.test(o.failure_reason ?? "") ? "no_float" : "review") : awaitingRefund(o) ? "awaiting_refund" : "in_progress";
+const STAGE_LABEL: Record<Stage, string> = { all: "All", in_progress: "In progress", awaiting_refund: "Awaiting refund", verification: "Verification", number_check: "Number check", review: "Needs review", no_float: "Supplier no money" };
 interface Row { id: string; order_reference: string; product_id?: string | null; recipient_phone: string; amount: number; cost_amount: number | null; supplier_order_reference: string | null; supplier_retry_after: string | null; status: string; supplier_status: string | null; failure_reason: string | null; admin_resolution_status: string | null; paid_at: string; agent_id: string | null; api_client_id?: string | null; payment_provider?: string | null; wallet_ledger_entry_id?: string | null; networks: { name: string } | null; data_products: { name: string; capacity_gb: number } | null; suppliers: { code: string; name: string } | null }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => adminDatabase() as unknown as { from: (t: string) => any };
@@ -131,10 +134,10 @@ export default function AdminOrdersReceived() {
   const inStage = (o: Row) => bucket !== "waiting" || stage === "all" || stageOf(o) === stage;
   const list = useMemo(() => exactOrderReference(search) && referenceMatch ? [referenceMatch] : rows.filter((o) => inBucket(o) && inSource(o) && inStage(o) && (!q || o.order_reference.toLowerCase().includes(q) || o.recipient_phone.includes(q) || (o.networks?.name ?? "").toLowerCase().includes(q))), [rows, bucket, source, stage, q, search, referenceMatch]); // eslint-disable-line react-hooks/exhaustive-deps
   const waitingRows = rows.filter((o) => inSource(o) && !["delivered", "refunded", "cancelled"].includes(o.status));
-  const stageCounts = (["in_progress", "awaiting_refund", "verification", "review", "no_float"] as const).map((st) => ({ st, n: waitingRows.filter((o) => stageOf(o) === st).length }));
+  const stageCounts = (["in_progress", "awaiting_refund", "verification", "number_check", "review", "no_float"] as const).map((st) => ({ st, n: waitingRows.filter((o) => stageOf(o) === st).length }));
   const counts = { all: rows.filter(inSource).length, delivered: rows.filter((o) => inSource(o) && o.status === "delivered").length, waiting: rows.filter((o) => inSource(o) && !["delivered", "refunded", "cancelled"].includes(o.status)).length, refunded: rows.filter((o) => inSource(o) && o.status === "refunded").length };
   const total = list.reduce((a, o) => a + Number(o.amount), 0);
-  const reasonOf = (o: Row) => o.admin_resolution_status === "awaiting_verification" ? "MTN verification" : o.status === "failed_needs_review" ? (o.failure_reason ?? "failed at supplier") : awaitingRefund(o) ? `${o.suppliers?.name ?? "supplier"} ${o.supplier_status} — waiting for their refund, then it moves on by itself` : o.status === "processing" && o.supplier_retry_after && !o.supplier_order_reference ? `${o.suppliers?.name ?? "supplier"} asked us to wait (same number got a bundle in the last 10 min) — re-sending at ${new Date(o.supplier_retry_after).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : o.status === "processing" ? `${o.suppliers?.name ?? "supplier"} says ${o.supplier_status ?? "processing"}` : o.status.replace(/_/g, " ");
+  const reasonOf = (o: Row) => o.admin_resolution_status === "awaiting_verification" ? "MTN verification" : stageOf(o) === "number_check" ? `${o.suppliers?.name ?? "The supplier"} couldn't check this number with MTN. Nothing was charged.` : o.status === "failed_needs_review" ? (o.failure_reason ?? "failed at supplier") : awaitingRefund(o) ? `${o.suppliers?.name ?? "supplier"} ${o.supplier_status} — waiting for their refund, then it moves on by itself` : o.status === "processing" && o.supplier_retry_after && !o.supplier_order_reference ? `${o.suppliers?.name ?? "supplier"} asked us to wait (same number got a bundle in the last 10 min) — re-sending at ${new Date(o.supplier_retry_after).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : o.status === "processing" ? `${o.suppliers?.name ?? "supplier"} says ${o.supplier_status ?? "processing"}` : o.status.replace(/_/g, " ");
 
   const exportCsv = () => {
     const lines = [["paid at", "order", "network", "bundle", "recipient", "amount", "status", "detail", "source"], ...list.map((o) => [o.paid_at, o.order_reference, o.networks?.name ?? "", o.data_products?.name ?? "", o.recipient_phone, Number(o.amount).toFixed(2), o.status, reasonOf(o).replace(/"/g, "'"), o.agent_id ? "agent" : "platform"])];
@@ -180,8 +183,8 @@ export default function AdminOrdersReceived() {
                 {canTryElsewhere(o) && (() => { const others = supplierOptions.filter((x) => x.code !== o.suppliers?.code && x.product_ids.has(o.product_id ?? "")); return others.length ? <select value="" disabled={retrying !== null} onChange={(e) => { const x = others.find((y) => y.code === e.target.value); if (x) void trySupplier(o, x.code, x.name); }} className="max-w-full rounded-full border border-border bg-transparent px-2 py-1 text-[11.5px] text-foreground disabled:opacity-50" aria-label={`Try another supplier for ${o.order_reference}`}><option value="">{retrying === o.id ? "Sending…" : "Try another supplier…"}</option>{others.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}</select> : null; })()}
                 <div className="flex flex-wrap justify-end gap-1.5">
                   {/* 17 Nov 2026: no Refund button in this list (it was for a payment problem that is over; refunds are on the
-                      order page). Retry only where the supplier refused the order: Needs review and Supplier no money. */}
-                  {(stageOf(o) === "review" || stageOf(o) === "no_float") && <Button size="sm" variant="ghost" aria-label={`Retry ${o.order_reference}`} disabled={retrying !== null} onClick={() => void retry(o)}><RotateCcw size={11} />{retrying === o.id ? "Sending…" : "Retry"}</Button>}
+                      order page). Retry only where the supplier refused the order: Needs review, Number check and Supplier no money. */}
+                  {(stageOf(o) === "review" || stageOf(o) === "number_check" || stageOf(o) === "no_float") && <Button size="sm" variant="ghost" aria-label={`Retry ${o.order_reference}`} disabled={retrying !== null} onClick={() => void retry(o)}><RotateCcw size={11} />{retrying === o.id ? "Sending…" : "Retry"}</Button>}
                 </div>
               </div>
             </li>))}
