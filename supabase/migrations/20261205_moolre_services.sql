@@ -240,14 +240,17 @@ begin
       jsonb_build_object('provider', 'moolre', 'reference', p_reference, 'amount', p_amount, 'paidByUserId', i.user_id));
 
     if o.supplier_purchase_id is null and o.supplier_order_reference is null then
+      -- The same rule as every other send (fulfillment.ts): the bundle's pinned supplier, else the network's
+      -- "Delivered by" supplier. Never the supplier written on the order when it was created: that is a stale
+      -- default (5 Dec 2026: MTN orders carried DataBundlesHub while MTN was set to DataSika).
       select s.id, s.code, coalesce(m.supplier_price, p.cost_price) into v_supplier, v_code, v_cost
       from phase1.data_products p join phase1.networks n on n.id = p.network_id
-      join phase1.suppliers s on s.id = coalesce(o.supplier_id, p.forced_supplier_id, n.preferred_supplier_id)
+      join phase1.suppliers s on s.id = coalesce(p.forced_supplier_id, n.preferred_supplier_id)
       left join phase1.supplier_product_mappings m on m.product_id = p.id and m.supplier_id = s.id and m.is_active
       where p.id = o.product_id order by m.id limit 1;
       v_sender := phase1.supplier_sender(v_code);
       if v_supplier is not null and v_sender is not null then
-        update phase1.orders set status = 'processing', supplier_id = v_supplier, cost_amount = coalesce(cost_amount, v_cost),
+        update phase1.orders set status = 'processing', supplier_id = v_supplier, cost_amount = coalesce(v_cost, cost_amount),
           supplier_idempotency_key = coalesce(supplier_idempotency_key, gen_random_uuid()::text), supplier_retry_after = v_now, updated_at = v_now
         where id = o.id;
         perform phase1.api_wake_sender(v_supplier, v_sender);
