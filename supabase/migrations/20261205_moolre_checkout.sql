@@ -10,8 +10,9 @@ insert into phase1.finance_accounts (code, name, kind, sort_order) values
   ('moolre_fees', 'Moolre fees', 'expense', 53)
 on conflict (code) do nothing;
 
--- Who pays through Moolre: off | admins | everyone. Master admin changes it (SQL for now).
-insert into phase1.site_settings (key, value, updated_at) values ('moolre', '{"mode": "admins"}'::jsonb, now())
+-- Who pays through Moolre: off | master | admins | everyone. Set to master (the owner's account only) on 5 Dec 2026
+-- after another admin account was seen buying; changed by SQL for now.
+insert into phase1.site_settings (key, value, updated_at) values ('moolre', '{"mode": "master"}'::jsonb, now())
 on conflict (key) do nothing;
 
 create or replace function phase1.moolre_on_for(p_user uuid)
@@ -19,6 +20,7 @@ returns boolean language sql stable security definer set search_path to '' as $f
   select case coalesce((select s.value->>'mode' from phase1.site_settings s where s.key = 'moolre'), 'off')
     when 'everyone' then true
     when 'admins' then p_user is not null and exists (select 1 from phase1.admin_users a where a.user_id = p_user and a.is_active)
+    when 'master' then p_user is not null and exists (select 1 from phase1.admin_users a where a.user_id = p_user and a.is_active and a.role = 'master')
     else false end
 $fn$;
 revoke all on function phase1.moolre_on_for(uuid) from public, anon, authenticated;
