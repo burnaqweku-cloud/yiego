@@ -12,12 +12,81 @@ export type BulkStatus = "running" | "paused" | "stopped" | "done";
 export type NumberState = "waiting" | "sending" | "sent" | "delivered" | "not_delivered" | "failed" | "skipped" | "stopped";
 
 export interface BulkSend {
-  id: string; message: string; sender: string; audience: string; gap_seconds: number; from_hour: number; to_hour: number;
+  id: string; message: string; sender: string; audience: Audience; filters?: BulkFilters; gap_seconds: number; from_hour: number; to_hour: number;
   status: BulkStatus; total: number; next_at: string; created_at: string; updated_at: string; finished_at: string | null;
   counts: Partial<Record<NumberState, number>>; hour_now: number;
 }
-export interface BulkSetup { senders: string[]; audiences: { id: string; count: number }[] }
+export interface BulkSetup { senders: string[]; audiences: { id: Audience; count: number; counts?: Partial<Record<AgentStatus, number>> }[] }
 export interface BulkNumber { phone: string; state: NumberState; queued_at: string | null; sent_at: string | null; skipped: string | null; reason: string | null }
+
+/* ── Who gets it ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
+export type Audience = "own_customers" | "agents";
+export type AgentStatus = "active" | "lapsed" | "awaiting_payment";
+/** What phase1.bulk_sms_clean_filters accepts. Customers: all but agent_status. Agents: agent_status and skip_texted_days. */
+export interface BulkFilters {
+  min_orders?: number; max_orders?: number; last_within_days?: number; last_before_days?: number; first_since?: string;
+  networks?: string[]; min_spent?: number; who?: "account" | "guest"; skip_texted_days?: number; agent_status?: AgentStatus;
+}
+export interface BulkPerson { phone: string; orders: number | null; spent: number | null; first_at: string | null; last_at: string | null; networks: string[] | null; account: boolean; agent_status: AgentStatus | null }
+
+export const AUDIENCE_LABEL: Record<Audience, string> = { own_customers: "Our own customers", agents: "Agents" };
+export const AGENT_STATUS_LABEL: Record<AgentStatus, string> = { active: "Plan running", lapsed: "Plan ran out", awaiting_payment: "Approved, never paid" };
+export const NETWORKS = [{ id: "mtn", label: "MTN" }, { id: "telecel", label: "Telecel" }, { id: "airteltigo", label: "AirtelTigo" }] as const;
+
+/** The filter controls on the page, as typed. */
+export type TimesChoice = "any" | "once" | "2plus" | "5plus" | "custom";
+export type LastChoice = "any" | "within" | "before";
+export interface FilterForm {
+  times: TimesChoice; minOrders: string; maxOrders: string; last: LastChoice; days: string; since: string;
+  networks: string[]; minSpent: string; who: "any" | "account" | "guest"; skipDays: string; agentStatus: AgentStatus;
+}
+export const EMPTY_FORM: FilterForm = { times: "any", minOrders: "", maxOrders: "", last: "any", days: "14", since: "", networks: [], minSpent: "", who: "any", skipDays: "0", agentStatus: "active" };
+
+const whole = (v: string) => { const n = Number(v); return v.trim() !== "" && Number.isInteger(n) && n > 0 ? n : undefined; };
+
+/** The form as the filters the server takes; empty or "any" choices are left out. */
+export function buildFilters(audience: Audience, f: FilterForm): BulkFilters {
+  const out: BulkFilters = {};
+  const skip = whole(f.skipDays); if (skip) out.skip_texted_days = skip;
+  if (audience === "agents") return { ...out, agent_status: f.agentStatus };
+  if (f.times === "once") out.max_orders = 1;
+  else if (f.times === "2plus") out.min_orders = 2;
+  else if (f.times === "5plus") out.min_orders = 5;
+  else if (f.times === "custom") { const a = whole(f.minOrders); const b = whole(f.maxOrders); if (a) out.min_orders = a; if (b) out.max_orders = b; }
+  const days = whole(f.days);
+  if (days && f.last === "within") out.last_within_days = days;
+  if (days && f.last === "before") out.last_before_days = days;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f.since)) out.first_since = f.since;
+  if (f.networks.length > 0 && f.networks.length < NETWORKS.length) out.networks = [...f.networks].sort();
+  const spent = Number(f.minSpent); if (f.minSpent.trim() !== "" && spent > 0) out.min_spent = Math.round(spent * 100) / 100;
+  if (f.who !== "any") out.who = f.who;
+  return out;
+}
+
+const dayWord = (n: number) => (n === 1 ? "1 day" : `${n} days`);
+const shortDate = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+
+/** The filters in words, one short piece each, for the send card and the confirm box. */
+export function filterSummary(audience: Audience, f: BulkFilters = {}): string[] {
+  const out: string[] = [];
+  if (audience === "agents") out.push(AGENT_STATUS_LABEL[f.agent_status ?? "active"]);
+  else {
+    if (f.max_orders === 1 && !f.min_orders) out.push("Bought once only");
+    else if (f.min_orders && f.max_orders) out.push(f.min_orders === f.max_orders ? `Bought exactly ${f.min_orders} times` : `Bought ${f.min_orders} to ${f.max_orders} times`);
+    else if (f.min_orders) out.push(`Bought ${f.min_orders}+ times`);
+    else if (f.max_orders) out.push(`Bought at most ${f.max_orders} times`);
+    if (f.last_within_days) out.push(`Bought in the last ${dayWord(f.last_within_days)}`);
+    if (f.last_before_days) out.push(`Not bought for ${dayWord(f.last_before_days)} or more`);
+    if (f.first_since) out.push(`First order since ${shortDate(f.first_since)}`);
+    if (f.networks?.length) out.push(`Bought ${f.networks.map((n) => NETWORKS.find((x) => x.id === n)?.label ?? n).join(" or ")}`);
+    if (f.min_spent) out.push(`Spent GH₵${f.min_spent}+`);
+    if (f.who === "account") out.push("Has an account");
+    if (f.who === "guest") out.push("Guests only");
+  }
+  if (f.skip_texted_days) out.push(`Not texted in the last ${dayWord(f.skip_texted_days)}`);
+  return out.length ? out : ["Everyone"];
+}
 
 /* ── The text ────────────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -54,7 +123,7 @@ export const STATE_LABEL: Record<NumberState, string> = {
   waiting: "Waiting", sending: "Going out", sent: "Sent, no report yet", delivered: "Delivered",
   not_delivered: "Not delivered", failed: "Refused", skipped: "Left out", stopped: "Not sent (stopped)",
 };
-export const SKIP_LABEL: Record<string, string> = { agent: "Now an agent's number", order_on_its_way: "Has an order on its way" };
+export const SKIP_LABEL: Record<string, string> = { agent: "Now an agent's number", order_on_its_way: "Has an order on its way", bought_since: "Bought again since the send started", not_in_group_now: "No longer in the group" };
 
 export const count = (s: BulkSend, k: NumberState) => Number(s.counts?.[k] ?? 0);
 /** Texts that have left us (sent, delivered or not) or were left out / refused: everything but waiting and going out. */
@@ -122,6 +191,8 @@ export function friendlyBulkError(message: string): string {
   const p = message.match(/text_problem:(word:[A-Za-z ]+|[a-z_]+)/);
   if (p) return problemText(p[1].trim());
   if (/sender_unknown/.test(message)) return "Pick one of the sender names in the list.";
+  if (/filters_invalid/.test(message)) return "One of the filters doesn't make sense. Check the numbers you typed.";
+  if (/audience_unknown/.test(message)) return "Pick who gets it.";
   if (/no_numbers/.test(message)) return "Nobody to send to.";
   if (/not_changed/.test(message)) return "It has already changed. Refresh the page.";
   if (/hours_invalid/.test(message)) return "The sending hours don't make sense: the end must be after the start.";
@@ -132,12 +203,16 @@ const fail = (e: { message: string } | null) => { if (e) throw new Error(friendl
 
 export async function loadBulkSetup(): Promise<BulkSetup> { const { data, error } = await rpc("admin_bulk_sms_setup"); fail(error); return data as BulkSetup; }
 export async function loadBulkSends(): Promise<BulkSend[]> { const { data, error } = await rpc("admin_bulk_sms_list"); fail(error); return (data ?? []) as BulkSend[]; }
-export async function startBulkSend(input: { message: string; sender: string; audience: string; gap: number; fromHour: number; toHour: number }): Promise<string> {
-  const { data, error } = await rpc("admin_bulk_sms_start", { p_message: input.message, p_sender: input.sender, p_audience: input.audience, p_gap: input.gap, p_from_hour: input.fromHour, p_to_hour: input.toHour });
+export async function startBulkSend(input: { message: string; sender: string; audience: Audience; filters: BulkFilters; gap: number; fromHour: number; toHour: number }): Promise<string> {
+  const { data, error } = await rpc("admin_bulk_sms_begin", { p_message: input.message, p_sender: input.sender, p_audience: input.audience, p_filters: input.filters, p_gap: input.gap, p_from_hour: input.fromHour, p_to_hour: input.toHour });
   fail(error); return String(data);
 }
 export async function setBulkSend(id: string, action: "pause" | "resume" | "stop"): Promise<void> { const { error } = await rpc("admin_bulk_sms_set", { p_id: id, p_action: action }); fail(error); }
 export async function loadBulkNumbers(id: string, state: NumberState | null, limit: number, offset: number): Promise<{ total: number; rows: BulkNumber[] }> {
   const { data, error } = await rpc("admin_bulk_sms_numbers", { p_id: id, p_state: state, p_limit: limit, p_offset: offset });
   fail(error); return { total: Number(data?.total ?? 0), rows: (data?.rows ?? []) as BulkNumber[] };
+}
+export async function loadBulkPreview(audience: Audience, filters: BulkFilters, limit: number): Promise<{ count: number; rows: BulkPerson[] }> {
+  const { data, error } = await rpc("admin_bulk_sms_preview", { p_audience: audience, p_filters: filters, p_limit: limit, p_offset: 0 });
+  fail(error); return { count: Number(data?.count ?? 0), rows: (data?.rows ?? []) as BulkPerson[] };
 }

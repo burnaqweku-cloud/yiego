@@ -6,16 +6,17 @@ import { Panel, Pill, Segmented, Stat, StatGrid, inputCls, type Tone } from "@/c
 import { formatAdminDate } from "@/lib/admin-data";
 import { cn } from "@/lib/utils";
 import {
-  ONE_TEXT, SKIP_LABEL, STATE_LABEL, count, durationText, finishAt, handled, hourLabel, loadBulkNumbers, loadBulkSends, loadBulkSetup,
-  phaseLabel, phaseOf, problemText, remaining, sendingTime, setBulkSend, startBulkSend, textProblem,
-  type BulkNumber, type BulkSend, type BulkSetup, type NumberState,
+  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hourLabel,
+  loadBulkNumbers, loadBulkPreview, loadBulkSends, loadBulkSetup, phaseLabel, phaseOf, problemText, remaining, sendingTime, setBulkSend, startBulkSend, textProblem,
+  type AgentStatus, type Audience, type BulkNumber, type BulkPerson, type BulkSend, type BulkSetup, type FilterForm, type NumberState,
 } from "@/lib/bulkSms";
 
 /* Admin → SMS → Bulk texts (6 Dec 2026). One text to many people, one number at a time. The database sends them
    (lib/bulkSms explains how), so the page can be closed; it only shows where each send stands. */
 
 const DEFAULT_TEXT = "Good news! Fast delivery is back. Your orders now arrive in minutes again. Buy now at datayego.com";
-const AUDIENCE_NOTE = "Everyone who has had an order delivered on datayego.com, texted on their own number. Never agents, store customers, admins, or anyone with an order still on its way.";
+const AUDIENCE_NOTE = "Everyone who has had an order delivered on datayego.com, texted on their own number (account phone, else the number they typed at checkout). Never agents, store customers, admins, or anyone with an order still on its way.";
+const AGENTS_NOTE = "Main agents only, on their contact number. Never sub-agents (they only know their parent's store) or admins.";
 const HOURS = Array.from({ length: 25 }, (_, h) => h);
 const selectCls = "h-9 w-full rounded-lg border border-white/[0.1] bg-white/[0.03] px-2 text-[13px] text-foreground focus:border-primary/50 focus:outline-none";
 
@@ -75,77 +76,226 @@ function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; block
   const [gap, setGap] = useState("30");
   const [fromHour, setFromHour] = useState(8);
   const [toHour, setToHour] = useState(20);
+  const [audience, setAudience] = useState<Audience>("own_customers");
+  const [form, setForm] = useState<FilterForm>(EMPTY_FORM);
   const [starting, setStarting] = useState(false);
 
-  const audience = setup?.audiences.find((a) => a.id === "own_customers");
-  const people = audience?.count ?? 0;
+  const filters = useMemo(() => buildFilters(audience, form), [audience, form]);
+  const filtersKey = JSON.stringify([audience, filters]);
+  const [preview, setPreview] = useState<{ key: string; count: number; rows: BulkPerson[] } | null>(null);
+  const [previewLimit, setPreviewLimit] = useState(20);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  useEffect(() => { setPreviewLimit(20); }, [filtersKey]);
+  useEffect(() => {
+    let alive = true; setPreviewError(null);
+    const t = window.setTimeout(() => {
+      loadBulkPreview(audience, filters, previewLimit).then(
+        (r) => { if (alive) setPreview({ key: filtersKey, ...r }); },
+        (e) => { if (alive) setPreviewError((e as Error).message); });
+    }, 400);
+    return () => { alive = false; window.clearTimeout(t); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersKey, previewLimit]);
+
+  const fresh = preview?.key === filtersKey;
+  const people = fresh ? preview.count : 0;
   const problem = textProblem(text);
   const gapSeconds = Number(gap);
   const ends = useMemo(() => finishAt(people, gapSeconds, fromHour, toHour, new Date()), [people, gapSeconds, fromHour, toHour]);
   const hoursOk = toHour > fromHour;
-  const canStart = !blocked && !starting && !problem && hoursOk && people > 0 && Boolean(setup?.senders.includes(sender));
+  const canStart = !blocked && !starting && !problem && hoursOk && fresh && people > 0 && Boolean(setup?.senders.includes(sender));
+  const summary = filterSummary(audience, filters);
+  const set = (patch: Partial<FilterForm>) => setForm((f) => ({ ...f, ...patch }));
 
   const start = async () => {
     if (!canStart) return;
-    if (!window.confirm(`Send this text to ${people.toLocaleString()} numbers, one every ${gapSeconds} seconds, ${hourLabel(fromHour)} to ${hourLabel(toHour)} Ghana time?\n\n"${text.trim()}"\n\nA text that has gone can't be taken back.`)) return;
+    if (!window.confirm(`Send this text to ${people.toLocaleString()} numbers (${AUDIENCE_LABEL[audience]}: ${summary.join(", ")}), one every ${gapSeconds} seconds, ${hourLabel(fromHour)} to ${hourLabel(toHour)} Ghana time?\n\n"${text.trim()}"\n\nA text that has gone can't be taken back.`)) return;
     setStarting(true);
-    try { await startBulkSend({ message: text.trim(), sender, audience: "own_customers", gap: gapSeconds, fromHour, toHour }); toast.success("Started. You can close this page: the server keeps sending."); await onStarted(); }
+    try { await startBulkSend({ message: text.trim(), sender, audience, filters, gap: gapSeconds, fromHour, toHour }); toast.success("Started. You can close this page: the server keeps sending."); await onStarted(); }
     catch (e) { toast.error((e as Error).message); }
     finally { setStarting(false); }
   };
 
+  const agentCounts = setup?.audiences.find((a) => a.id === "agents")?.counts ?? {};
+
   return (
     <Panel title="New bulk text" icon={MessageSquareText}>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="space-y-2">
-          <label className="block">
-            <span className="mb-1 block text-[12px] text-muted-foreground">The text</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={400}
-              className="w-full rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-2 text-[13.5px] leading-5 text-foreground placeholder:text-faint-foreground focus:border-primary/50 focus:outline-none" />
-          </label>
-          <p className={cn("text-[11.5px] tabular-nums", text.length > ONE_TEXT ? "text-danger" : "text-faint-foreground")}>{text.length} / {ONE_TEXT} characters · one text</p>
-          {problem
-            ? <p className="flex items-start gap-1.5 text-[12px] text-danger"><TriangleAlert size={13} className="mt-0.5 shrink-0" />{problemText(problem)}</p>
-            : <p className="flex items-start gap-1.5 text-[12px] text-success"><CheckCircle2 size={13} className="mt-0.5 shrink-0" />No words the networks drop. Fits in one text.</p>}
-          <p className="text-[11px] leading-4 text-faint-foreground">Networks drop texts with data, bundle, airtime, network names, sizes like 2GB, web links or exam names. datayego.com is fine.</p>
-        </div>
+      <div className="space-y-4">
+        <section>
+          <h3 className="mb-1.5 text-[12.5px] font-semibold text-foreground">1. Who gets it</h3>
+          <Segmented value={audience} onChange={(v) => setAudience(v)} options={[
+            { value: "own_customers", label: `Our own customers${setup ? ` (${(setup.audiences.find((a) => a.id === "own_customers")?.count ?? 0).toLocaleString()})` : ""}` },
+            { value: "agents", label: "Agents" },
+          ]} />
+          <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">{audience === "agents" ? AGENTS_NOTE : AUDIENCE_NOTE}</p>
+          <div className="mt-3"><Filters audience={audience} form={form} set={set} agentCounts={agentCounts} /></div>
+        </section>
 
-        <div className="space-y-3">
-          <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
-            <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-foreground"><Users size={13} className="text-primary-glow" />Our own customers</p>
-            <p className="mt-0.5 text-[19px] font-semibold tabular-nums text-foreground">{setup ? people.toLocaleString() : "—"} <span className="text-[12px] font-normal text-muted-foreground">numbers</span></p>
-            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{AUDIENCE_NOTE}</p>
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Sender name</span>
-              <select value={sender} onChange={(e) => setSender(e.target.value)} className={selectCls}>{(setup?.senders ?? ["Dyverify"]).map((s) => <option key={s} value={s}>{s}</option>)}</select>
-            </label>
-            <div><span className="mb-1 block text-[12px] text-muted-foreground">Gap between texts</span>
-              <Segmented value={gap} onChange={setGap} options={[{ value: "15", label: "15 s" }, { value: "30", label: "30 s" }, { value: "60", label: "1 min" }]} />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Send from (Ghana time)</span>
-              <select value={fromHour} onChange={(e) => setFromHour(Number(e.target.value))} className={selectCls}>{HOURS.slice(0, 24).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
-            </label>
-            <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Until</span>
-              <select value={toHour} onChange={(e) => setToHour(Number(e.target.value))} className={selectCls}>{HOURS.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
-            </label>
-          </div>
-          {!hoursOk && <p className="text-[12px] text-danger">The end must be after the start.</p>}
-          {people > 0 && hoursOk && (
-            <p className="flex items-start gap-1.5 text-[12px] text-muted-foreground"><Clock size={13} className="mt-0.5 shrink-0" />
-              <span>About {durationText(sendingTime(people, gapSeconds))} of sending.{ends ? ` Started now, the last one goes around ${formatAdminDate(ends.toISOString())}.` : ""} Texts wait outside the hours you set.</span>
+        <section className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[12.5px] font-semibold text-foreground"><Users size={13} className="mr-1 inline text-primary-glow" />
+              {fresh ? <><span className="text-[19px] tabular-nums">{people.toLocaleString()}</span> numbers match</> : "Counting…"}
             </p>
-          )}
-          <button type="button" onClick={() => void start()} disabled={!canStart}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-[13.5px] font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-faint-foreground">
-            <Send size={14} />{starting ? "Starting…" : `Start sending to ${people.toLocaleString()} numbers`}
-          </button>
-          {blocked && <p className="text-[11.5px] text-faint-foreground">One bulk text at a time: the one above has to finish or be stopped first.</p>}
-        </div>
+            {Object.keys(filters).some((k) => k !== "agent_status") && <button type="button" onClick={() => setForm({ ...EMPTY_FORM, agentStatus: form.agentStatus })} className="text-[11.5px] font-semibold text-primary-glow hover:underline">Clear filters</button>}
+          </div>
+          <p className="mt-0.5 text-[11.5px] text-muted-foreground">{summary.join(" · ")}</p>
+          {previewError && <p className="mt-1 text-[12px] text-danger">{previewError}</p>}
+          {fresh && <PreviewList rows={preview.rows} total={people} agents={audience === "agents"} onMore={() => setPreviewLimit((l) => Math.min(200, l + 40))} canMore={previewLimit < 200} />}
+        </section>
+
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="space-y-2">
+            <h3 className="text-[12.5px] font-semibold text-foreground">2. The text</h3>
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={400} aria-label="The text"
+              className="w-full rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-2 text-[13.5px] leading-5 text-foreground placeholder:text-faint-foreground focus:border-primary/50 focus:outline-none" />
+            <p className={cn("text-[11.5px] tabular-nums", text.length > ONE_TEXT ? "text-danger" : "text-faint-foreground")}>{text.length} / {ONE_TEXT} characters · one text</p>
+            {problem
+              ? <p className="flex items-start gap-1.5 text-[12px] text-danger"><TriangleAlert size={13} className="mt-0.5 shrink-0" />{problemText(problem)}</p>
+              : <p className="flex items-start gap-1.5 text-[12px] text-success"><CheckCircle2 size={13} className="mt-0.5 shrink-0" />No words the networks drop. Fits in one text.</p>}
+            <p className="text-[11px] leading-4 text-faint-foreground">Networks drop texts with data, bundle, airtime, network names, sizes like 2GB, web links or exam names. datayego.com is fine.</p>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-[12.5px] font-semibold text-foreground">3. How it goes out</h3>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Sender name</span>
+                <select value={sender} onChange={(e) => setSender(e.target.value)} className={selectCls}>{(setup?.senders ?? ["Dyverify"]).map((s) => <option key={s} value={s}>{s}</option>)}</select>
+              </label>
+              <div><span className="mb-1 block text-[12px] text-muted-foreground">Gap between texts</span>
+                <Segmented value={gap} onChange={setGap} options={[{ value: "15", label: "15 s" }, { value: "30", label: "30 s" }, { value: "60", label: "1 min" }]} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Send from (Ghana time)</span>
+                <select value={fromHour} onChange={(e) => setFromHour(Number(e.target.value))} className={selectCls}>{HOURS.slice(0, 24).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
+              </label>
+              <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Until</span>
+                <select value={toHour} onChange={(e) => setToHour(Number(e.target.value))} className={selectCls}>{HOURS.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
+              </label>
+            </div>
+            {!hoursOk && <p className="text-[12px] text-danger">The end must be after the start.</p>}
+            {people > 0 && hoursOk && (
+              <p className="flex items-start gap-1.5 text-[12px] text-muted-foreground"><Clock size={13} className="mt-0.5 shrink-0" />
+                <span>About {durationText(sendingTime(people, gapSeconds))} of sending.{ends ? ` Started now, the last one goes around ${formatAdminDate(ends.toISOString())}.` : ""} Texts wait outside the hours you set.</span>
+              </p>
+            )}
+            <button type="button" onClick={() => void start()} disabled={!canStart}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-[13.5px] font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-faint-foreground">
+              <Send size={14} />{starting ? "Starting…" : fresh ? `Start sending to ${people.toLocaleString()} numbers` : "Counting…"}
+            </button>
+            {blocked && <p className="text-[11.5px] text-faint-foreground">One bulk text at a time: the one above has to finish or be stopped first.</p>}
+            {fresh && people === 0 && <p className="text-[11.5px] text-faint-foreground">Nobody matches these filters.</p>}
+          </div>
+        </section>
       </div>
     </Panel>
+  );
+}
+
+const fieldLabel = "mb-1 block text-[12px] text-muted-foreground";
+const chip = (on: boolean) => cn("h-8 rounded-full border px-3 text-[12px] font-semibold", on ? "border-primary/60 bg-primary/[0.12] text-foreground" : "border-white/[0.12] text-muted-foreground hover:text-foreground");
+
+function Filters({ audience, form, set, agentCounts }: { audience: Audience; form: FilterForm; set: (p: Partial<FilterForm>) => void; agentCounts: Partial<Record<AgentStatus, number>> }) {
+  const recent = (
+    <div>
+      <span className={fieldLabel}>Leave out anyone we texted in the last</span>
+      <Segmented value={form.skipDays} onChange={(v) => set({ skipDays: v })} options={[{ value: "0", label: "Off" }, { value: "3", label: "3 days" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "30", label: "30 days" }]} />
+    </div>
+  );
+  if (audience === "agents") return (
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div>
+        <span className={fieldLabel}>Which agents</span>
+        <Segmented value={form.agentStatus} onChange={(v) => set({ agentStatus: v })} options={(Object.keys(AGENT_STATUS_LABEL) as AgentStatus[]).map((k) => ({ value: k, label: `${AGENT_STATUS_LABEL[k]}${agentCounts[k] != null ? ` (${agentCounts[k]})` : ""}` }))} />
+      </div>
+      {recent}
+    </div>
+  );
+  return (
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div>
+        <span className={fieldLabel}>Times bought</span>
+        <Segmented value={form.times} onChange={(v) => set({ times: v })} options={[{ value: "any", label: "Any" }, { value: "once", label: "Once only" }, { value: "2plus", label: "2+" }, { value: "5plus", label: "5+" }, { value: "custom", label: "From–to" }]} />
+        {form.times === "custom" && (
+          <div className="mt-1.5 flex items-center gap-2 text-[12px] text-muted-foreground">
+            <input value={form.minOrders} onChange={(e) => set({ minOrders: e.target.value.replace(/\D/g, "") })} inputMode="numeric" placeholder="From" className={cn(inputCls, "w-24")} aria-label="At least this many orders" />
+            to
+            <input value={form.maxOrders} onChange={(e) => set({ maxOrders: e.target.value.replace(/\D/g, "") })} inputMode="numeric" placeholder="To" className={cn(inputCls, "w-24")} aria-label="At most this many orders" />
+            orders
+          </div>
+        )}
+      </div>
+      <div>
+        <span className={fieldLabel}>Last bought</span>
+        <Segmented value={form.last} onChange={(v) => set({ last: v })} options={[{ value: "any", label: "Any time" }, { value: "within", label: "In the last…" }, { value: "before", label: "Not for…" }]} />
+        {form.last !== "any" && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+            <input value={form.days} onChange={(e) => set({ days: e.target.value.replace(/\D/g, "") })} inputMode="numeric" className={cn(inputCls, "w-20")} aria-label="Days" />
+            days{form.last === "before" ? " or more" : ""}
+            {["7", "14", "30", "60"].map((d) => <button key={d} type="button" onClick={() => set({ days: d })} className={chip(form.days === d)}>{d}</button>)}
+          </div>
+        )}
+      </div>
+      <div>
+        <span className={fieldLabel}>Network they bought</span>
+        <div className="flex flex-wrap gap-1.5">
+          {NETWORKS.map((n) => {
+            const on = form.networks.includes(n.id);
+            return <button key={n.id} type="button" aria-pressed={on} onClick={() => set({ networks: on ? form.networks.filter((x) => x !== n.id) : [...form.networks, n.id] })} className={chip(on)}>{n.label}</button>;
+          })}
+          <span className="self-center text-[11px] text-faint-foreground">{form.networks.length === 0 ? "None picked = any network" : ""}</span>
+        </div>
+      </div>
+      <div>
+        <span className={fieldLabel}>Account or guest</span>
+        <Segmented value={form.who} onChange={(v) => set({ who: v })} options={[{ value: "any", label: "Everyone" }, { value: "account", label: "Has an account" }, { value: "guest", label: "Guests only" }]} />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block"><span className={fieldLabel}>Spent at least (GH₵)</span>
+          <input value={form.minSpent} onChange={(e) => set({ minSpent: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" placeholder="Any" className={inputCls} />
+        </label>
+        <label className="block"><span className={fieldLabel}>First order since</span>
+          <input type="date" value={form.since} onChange={(e) => set({ since: e.target.value })} className={inputCls} />
+        </label>
+      </div>
+      {recent}
+    </div>
+  );
+}
+
+function PreviewList({ rows, total, agents, onMore, canMore }: { rows: BulkPerson[]; total: number; agents: boolean; onMore: () => void; canMore: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!total) return null;
+  return (
+    <div className="mt-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 text-[12px] font-semibold text-primary-glow hover:underline">
+        {open ? <>Hide who they are <ChevronUp size={13} /></> : <>See who they are <ChevronDown size={13} /></>}
+      </button>
+      {open && (
+        <>
+          <ul className="mt-1.5 divide-y divide-white/[0.06]">
+            {rows.map((p) => (
+              <li key={p.phone} className="py-1.5 text-[12px]">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-semibold tabular-nums text-foreground">{p.phone}</span>
+                  {p.last_at && <span className="ml-auto shrink-0 text-[10.5px] tabular-nums text-faint-foreground">last bought {formatAdminDate(p.last_at)}</span>}
+                </div>
+                <p className="text-muted-foreground">
+                  {agents ? (p.agent_status ? AGENT_STATUS_LABEL[p.agent_status] : "") : <>
+                    {p.orders === 1 ? "1 order" : `${p.orders ?? 0} orders`} · GH₵{Number(p.spent ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    {p.networks?.length ? ` · ${p.networks.map((n) => NETWORKS.find((x) => x.id === n)?.label ?? n).join(", ")}` : ""} · {p.account ? "account" : "guest"}
+                  </>}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[11.5px] text-faint-foreground">Showing {rows.length.toLocaleString()} of {total.toLocaleString()}, most recent buyers first (they get it first too).
+            {rows.length < total && canMore && <button type="button" onClick={onMore} className="ml-2 font-semibold text-primary-glow hover:underline">Show more</button>}
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -165,7 +315,8 @@ function SendCard({ send: s, busy, onAct, open: startOpen = false }: { send: Bul
   return (
     <Panel title={startOpen ? "Sending now" : formatAdminDate(s.created_at)} icon={startOpen ? Send : undefined} action={<Pill tone={phaseTone(s)}>{phaseLabel(s)}</Pill>}>
       <blockquote className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2 text-[13px] leading-5 text-foreground">{s.message}</blockquote>
-      <p className="mt-1.5 text-[11.5px] text-faint-foreground">From {s.sender} · one every {s.gap_seconds} s · {hourLabel(s.from_hour)} to {hourLabel(s.to_hour)} Ghana time · started {formatAdminDate(s.created_at)}</p>
+      <p className="mt-1.5 flex flex-wrap items-center gap-1 text-[11.5px] text-muted-foreground"><span className="font-semibold text-foreground">{AUDIENCE_LABEL[s.audience] ?? s.audience}:</span>{filterSummary(s.audience, s.filters).map((t) => <Pill key={t}>{t}</Pill>)}</p>
+      <p className="mt-1 text-[11.5px] text-faint-foreground">From {s.sender} · one every {s.gap_seconds} s · {hourLabel(s.from_hour)} to {hourLabel(s.to_hour)} Ghana time · started {formatAdminDate(s.created_at)}</p>
 
       <div className="mt-3">
         <div className="flex items-baseline justify-between text-[12px]">

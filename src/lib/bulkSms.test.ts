@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
-import { durationText, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, textProblem, type BulkSend } from "@/lib/bulkSms";
+import { EMPTY_FORM, buildFilters, durationText, filterSummary, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, textProblem, type BulkSend } from "@/lib/bulkSms";
 
 const FAST_BACK = "Good news! Fast delivery is back. Your orders now arrive in minutes again. Buy now at datayego.com";
 
@@ -66,5 +66,31 @@ describe("bulk texts: where a send stands", () => {
   });
   it("counts what has been handled", () => {
     expect(handled(send({ counts: { waiting: 6, sending: 1, delivered: 2, sent: 1 } }))).toBe(3);
+  });
+});
+
+describe("bulk texts: filters", () => {
+  it("sends nothing for an untouched form: everyone", () => {
+    expect(buildFilters("own_customers", EMPTY_FORM)).toEqual({});
+    expect(filterSummary("own_customers", {})).toEqual(["Everyone"]);
+  });
+  it("turns 'once only, not for 14 days' into what the server takes", () => {
+    const f = buildFilters("own_customers", { ...EMPTY_FORM, times: "once", last: "before", days: "14" });
+    expect(f).toEqual({ max_orders: 1, last_before_days: 14 });
+    expect(filterSummary("own_customers", f)).toEqual(["Bought once only", "Not bought for 14 days or more"]);
+  });
+  it("reads every customer filter", () => {
+    const f = buildFilters("own_customers", { ...EMPTY_FORM, times: "custom", minOrders: "2", maxOrders: "4", last: "within", days: "30", since: "2026-11-20",
+      networks: ["telecel", "mtn"], minSpent: "50", who: "guest", skipDays: "7" });
+    expect(f).toEqual({ skip_texted_days: 7, min_orders: 2, max_orders: 4, last_within_days: 30, first_since: "2026-11-20", networks: ["mtn", "telecel"], min_spent: 50, who: "guest" });
+    expect(filterSummary("own_customers", f)).toEqual(["Bought 2 to 4 times", "Bought in the last 30 days", "First order since 20 Nov 2026", "Bought MTN or Telecel", "Spent GH₵50+", "Guests only", "Not texted in the last 7 days"]);
+  });
+  it("leaves out half-typed or pointless choices", () => {
+    expect(buildFilters("own_customers", { ...EMPTY_FORM, times: "custom", minOrders: "", maxOrders: "abc", last: "within", days: "", minSpent: "0", networks: ["mtn", "telecel", "airteltigo"] })).toEqual({});
+  });
+  it("gives agents only the group and the recent-text filter", () => {
+    const f = buildFilters("agents", { ...EMPTY_FORM, times: "once", agentStatus: "awaiting_payment", skipDays: "3" });
+    expect(f).toEqual({ skip_texted_days: 3, agent_status: "awaiting_payment" });
+    expect(filterSummary("agents", f)).toEqual(["Approved, never paid", "Not texted in the last 3 days"]);
   });
 });
