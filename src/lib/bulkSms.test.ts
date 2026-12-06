@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
-import { EMPTY_FORM, buildFilters, hasFilters, creditCheck, creditsFor, creditsUsed, durationText, filterSummary, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, textProblem, type BulkSend } from "@/lib/bulkSms";
+import { EMPTY_FORM, buildFilters, hasFilters, creditCheck, creditsFor, creditsUsed, durationText, filterSummary, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, SPEEDS, speedText, textProblem, type BulkSend } from "@/lib/bulkSms";
 
 const FAST_BACK = "Good news! Fast delivery is back. Your orders now arrive in minutes again. Buy now at datayego.com";
 
@@ -46,6 +46,20 @@ describe("bulk texts: timing", () => {
     // Starting at 18:00, two hours of sending tonight (240 texts), the rest from 8am tomorrow.
     expect(finishAt(1216, 30, 8, 20, new Date("2026-12-06T18:00:00Z"))?.toISOString()).toBe("2026-12-07T16:07:30.000Z");
     expect(finishAt(0, 30, 8, 20, new Date())).toBeNull();
+  });
+  it("sends in groups: 1,217 numbers, 50 a minute, take 24 minutes", () => {
+    // 25 requests (24 full groups of 50 and one of 17), one a minute: the last goes 24 minutes after the first.
+    expect(durationText(sendingTime(1217, 60, 50))).toBe("24 min");
+    expect(durationText(sendingTime(1217, 60, 100))).toBe("12 min");
+    expect(finishAt(1217, 60, 8, 20, new Date("2026-12-06T10:00:00Z"), 50)?.toISOString()).toBe("2026-12-06T10:24:00.000Z");
+    // 70,000 at 100 a minute: 700 requests, 11 hr 39 min of sending.
+    expect(durationText(sendingTime(70000, 60, 100))).toBe("11 hr 39 min");
+  });
+  it("says how fast in plain words", () => {
+    expect(speedText(50, 60)).toBe("50 every minute");
+    expect(speedText(1, 30)).toBe("one every 30 s");
+    expect(speedText(undefined, 30)).toBe("one every 30 s");
+    expect(SPEEDS.map((x) => x.label)).toEqual(["50 a minute", "100 a minute", "One every 30 s"]);
   });
   it("names the hours the way people say them", () => {
     expect(hourLabel(8)).toBe("8am");

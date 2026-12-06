@@ -14,6 +14,8 @@ export type NumberState = "waiting" | "sending" | "sent" | "delivered" | "not_de
 export interface BulkSend {
   id: string; message: string; sender: string; audience: Audience; filters?: BulkFilters; gap_seconds: number; from_hour: number; to_hour: number;
   status: BulkStatus; pause_reason?: string | null; total: number; next_at: string; created_at: string; updated_at: string; finished_at: string | null;
+  /** Numbers per request: 1 = one text at a time (older sends), 50 or 100 = a group every gap_seconds. Halves by itself if delivery drops. */
+  batch_size?: number; slowed_at?: string | null;
   counts: Partial<Record<NumberState, number>>; hour_now: number;
 }
 export interface BulkSetup { senders: string[]; credits?: { remaining: number | null; updated_at: string | null } | null; audiences: { id: Audience; count: number; counts?: Partial<Record<AgentStatus, number>> }[] }
@@ -163,10 +165,11 @@ export function phaseLabel(s: BulkSend): string {
   return p === "sending" ? "Sending" : p === "night" ? `Waiting for ${hourLabel(s.from_hour)}` : p === "paused" ? "Paused" : p === "stopped" ? "Stopped" : "Finished";
 }
 
-/** When the last of `left` texts goes, one every `gapSeconds`, only between `fromHour` and `toHour` Ghana time
- *  (Ghana is UTC all year). Null when nothing is left. */
-export function finishAt(left: number, gapSeconds: number, fromHour: number, toHour: number, now: Date): Date | null {
+/** When the last of `left` texts goes, `batch` at a time every `gapSeconds`, only between `fromHour` and `toHour`
+ *  Ghana time (Ghana is UTC all year). Null when nothing is left. */
+export function finishAt(left: number, gapSeconds: number, fromHour: number, toHour: number, now: Date, batch = 1): Date | null {
   if (left <= 0 || toHour <= fromHour) return null;
+  left = Math.ceil(left / Math.max(1, batch));
   let t = now.getTime();
   const inWindow = (ms: number) => { const h = new Date(ms).getUTCHours(); return h >= fromHour && h < toHour; };
   const nextOpen = (ms: number) => {
@@ -189,8 +192,28 @@ export function durationText(ms: number): string {
   if (!m) return h === 1 ? "1 hour" : `${h} hours`;
   return `${h} hr ${m} min`;
 }
-/** Sending time alone, without the nights: texts × gap. */
-export const sendingTime = (texts: number, gapSeconds: number) => Math.max(0, texts - 1) * gapSeconds * 1000;
+/** Sending time alone, without the nights: one gap between each request (a request carries `batch` numbers). */
+export const sendingTime = (texts: number, gapSeconds: number, batch = 1) => Math.max(0, Math.ceil(texts / Math.max(1, batch)) - 1) * gapSeconds * 1000;
+
+/* ── How fast ─────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** The speeds on the page. Vynfy takes a list of numbers in one request and queues them itself, so the fast ones send a
+ *  group each minute; one at a time is the old way. The sending hours are fixed (SEND_FROM to SEND_UNTIL, Ghana time):
+ *  the page works out when it ends instead of asking. */
+export const SPEEDS = [
+  { id: "50", batch: 50, gap: 60, label: "50 a minute" },
+  { id: "100", batch: 100, gap: 60, label: "100 a minute" },
+  { id: "1", batch: 1, gap: 30, label: "One every 30 s" },
+] as const;
+export type SpeedId = (typeof SPEEDS)[number]["id"];
+export const SEND_FROM = 8;
+export const SEND_UNTIL = 20;
+/** "50 every minute", "one every 30 s". */
+export function speedText(batch: number | undefined, gapSeconds: number): string {
+  const b = Math.max(1, batch ?? 1);
+  const every = gapSeconds === 60 ? "every minute" : gapSeconds % 60 === 0 ? `every ${gapSeconds / 60} min` : `every ${gapSeconds} s`;
+  return b === 1 ? `one ${every}` : `${b} ${every}`;
+}
 
 /* ── What it costs ────────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -225,14 +248,15 @@ export function friendlyBulkError(message: string): string {
   if (/not_changed/.test(message)) return "It has already changed. Refresh the page.";
   if (/hours_invalid/.test(message)) return "The sending hours don't make sense: the end must be after the start.";
   if (/gap_invalid/.test(message)) return "The gap must be between 10 seconds and 10 minutes.";
+  if (/batch_invalid/.test(message)) return "Pick how fast it goes.";
   return message;
 }
 const fail = (e: { message: string } | null) => { if (e) throw new Error(friendlyBulkError(e.message)); };
 
 export async function loadBulkSetup(): Promise<BulkSetup> { const { data, error } = await rpc("admin_bulk_sms_setup"); fail(error); return data as BulkSetup; }
 export async function loadBulkSends(): Promise<BulkSend[]> { const { data, error } = await rpc("admin_bulk_sms_list"); fail(error); return (data ?? []) as BulkSend[]; }
-export async function startBulkSend(input: { message: string; sender: string; audience: Audience; filters: BulkFilters; gap: number; fromHour: number; toHour: number }): Promise<string> {
-  const { data, error } = await rpc("admin_bulk_sms_begin", { p_message: input.message, p_sender: input.sender, p_audience: input.audience, p_filters: input.filters, p_gap: input.gap, p_from_hour: input.fromHour, p_to_hour: input.toHour });
+export async function startBulkSend(input: { message: string; sender: string; audience: Audience; filters: BulkFilters; gap: number; fromHour: number; toHour: number; batch: number }): Promise<string> {
+  const { data, error } = await rpc("admin_bulk_sms_begin", { p_message: input.message, p_sender: input.sender, p_audience: input.audience, p_filters: input.filters, p_gap: input.gap, p_from_hour: input.fromHour, p_to_hour: input.toHour, p_batch: input.batch });
   fail(error); return String(data);
 }
 export async function setBulkSend(id: string, action: "pause" | "resume" | "stop"): Promise<void> { const { error } = await rpc("admin_bulk_sms_set", { p_id: id, p_action: action }); fail(error); }

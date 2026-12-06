@@ -7,7 +7,7 @@ import { moolreCheck, moolreLink, moolreOn } from "./moolre.ts";
    The database owns every rule (stock, prices, who gets which PIN, and that a payment delivers once).
      { action: "start", productCode, quantity, phone, email?, deviceId?, details?, store? }   open a Paystack checkout (guest or signed in; details = the AFA form; store = an agent's store slug)
      { action: "confirm", token }                                           on return from Paystack: check the payment, give back the order
-     { action: "run" } + internal secret                                    send SMS/email for delivered orders; re-check unpaid ones; send queued texts
+     { action: "run" } + internal secret                                    send SMS/email for delivered orders; re-check unpaid ones; send queued texts (and one bulk group)
      { action: "refund", orderId, reason } + admin sign-in                  send the money back through Paystack
      (no action)                                                            OtessData's webhook: re-check open AFA registrations
    This function is self-contained on purpose: it shares no code with the data checkout, so changing one can never break the other.
@@ -60,15 +60,19 @@ interface Delivered { id: string; reference: string; kind?: string; name: string
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** result: "sent" (the provider took it), "failed" (it refused or could not be reached) or "skipped" (nothing to send with). */
-interface Sent { result: string; jobId?: string | null; why?: string | null; remaining?: number }
-async function sendSms(to: string, message: string, sender: string): Promise<Sent> {
-  const key = Deno.env.get("VYNFY_API_KEY");
+interface Sent { result: string; jobId?: string | null; why?: string | null; remaining?: number; unclear?: boolean }
+const msisdnOf = (to: string): string | null => {
   const digits = to.replace(/\D/g, "");
-  const msisdn = /^0\d{9}$/.test(digits) ? "233" + digits.slice(1) : /^233\d{9}$/.test(digits) ? digits : null;
-  if (!key || !msisdn) return { result: "skipped" };
+  return /^0\d{9}$/.test(digits) ? "233" + digits.slice(1) : /^233\d{9}$/.test(digits) ? digits : null;
+};
+/** One request to Vynfy: one number, or a bulk group (Vynfy takes a list of numbers, queues them and reports each one). */
+async function sendSms(to: string | string[], message: string, sender: string): Promise<Sent> {
+  const key = Deno.env.get("VYNFY_API_KEY");
+  const recipients = (Array.isArray(to) ? to : [to]).map(msisdnOf).filter((x): x is string => Boolean(x));
+  if (!key || !recipients.length) return { result: "skipped" };
   try {
-    const res = await fetch("https://sms.vynfy.com/api/v1/send", { method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({ sender: sender.slice(0, 11), recipients: [msisdn], message }) });
+    const res = await fetch("https://sms.vynfy.com/api/v1/send", { method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+      body: JSON.stringify({ sender: sender.slice(0, 11), recipients, message }) });
     const body = await res.json().catch(() => ({}));
     // Vynfy's reply says how many credits are left (balance.remaining); kept so Admin -> SMS shows today's figure.
     const left = Number(body?.balance?.remaining);
@@ -77,8 +81,9 @@ async function sendSms(to: string, message: string, sender: string): Promise<Sen
     const said = body?.message ?? body?.error ?? body?.errors ?? null;
     const why = `${res.status} ${typeof said === "string" ? said : JSON.stringify(said) ?? ""}`.trim().slice(0, 200);
     console.log("sms not accepted", why);
-    return { result: "failed", why };
-  } catch (e) { const why = (e instanceof Error ? e.message : String(e)).slice(0, 200); console.log("sms not sent", why); return { result: "failed", why }; }
+    // A server error may still have queued the texts: a group is never sent again after one (see sendGroup).
+    return { result: "failed", why, ...(res.status >= 500 ? { unclear: true } : {}) };
+  } catch (e) { const why = (e instanceof Error ? e.message : String(e)).slice(0, 200); console.log("sms not sent", why); return { result: "failed", why, unclear: true }; }
 }
 /* Several texts to one phone in the same second lose some on the way: tested 13 Nov 2026, 0.4 seconds apart, one to three
    of every five never arrived, and the same texts sent alone did. So texts to the same phone are spaced out. */
@@ -104,6 +109,34 @@ async function logText(db: any, row: { order_id?: string; queue_id?: number; par
   // The same credits figure the order texts keep up to date (sms_settings.credits_remaining): bulk texts read it.
   if (ok && typeof s.remaining === "number") await db.from("sms_settings").update({ credits_remaining: Math.round(s.remaining), credits_updated_at: new Date().toISOString() }).eq("id", true);
 }
+/* Bulk texts in groups (6 Dec 2026): a group is one request with every number in it. Each number keeps its own record
+   (the group's job id on each), so sent and delivered stay per number. One insert and one update for the whole group. */
+interface QueuedText { id: number; phone: string; message: string; sender: string }
+// deno-lint-ignore no-explicit-any
+async function sendGroup(db: any, rows: QueuedText[]): Promise<number> {
+  const bad = rows.filter((r) => !msisdnOf(r.phone));
+  if (bad.length) await db.rpc("bulk_sms_group_done", { p_ids: bad.map((r) => r.id), p_result: "skipped" });
+  // A group is one text from one sender; anything else is split so nobody gets the wrong text.
+  const parts = new Map<string, QueuedText[]>();
+  for (const r of rows.filter((x) => msisdnOf(x.phone))) { const k = `${r.sender}\n${r.message}`; parts.set(k, [...(parts.get(k) ?? []), r]); }
+  let sent = 0;
+  for (const part of parts.values()) {
+    const s = await sendSms(part.map((r) => r.phone), part[0].message, part[0].sender);
+    if (s.result !== "skipped") {
+      const ok = s.result === "sent";
+      const { error } = await db.from("service_sms").insert(part.map((r) => ({ queue_id: r.id, part: 1, parts: 1, phone: r.phone, sender: r.sender, chars: r.message.length,
+        accepted: ok, job_id: ok ? s.jobId ?? null : null, refusal: ok ? null : s.unclear ? `no clear answer, not sent again: ${s.why ?? ""}`.slice(0, 200) : s.why ?? "not accepted", delivery: ok ? "pending" : "failed" })));
+      if (error) console.log("sms records not kept", String(error.message ?? error).slice(0, 200));
+      if (ok && typeof s.remaining === "number") await db.from("sms_settings").update({ credits_remaining: Math.round(s.remaining), credits_updated_at: new Date().toISOString() }).eq("id", true);
+    }
+    // No clear answer (timeout, server error): the provider may have taken the group, so it is never sent again by itself.
+    await db.rpc("bulk_sms_group_done", { p_ids: part.map((r) => r.id), p_result: s.result === "failed" && s.unclear ? "unclear" : s.result });
+    if (s.result === "sent") sent += part.length;
+  }
+  return sent;
+}
+const last9 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-9);
+
 /* MTN AFA registration through OtessData. One request per order; the order reference is the Idempotency-Key, so a repeat can't be charged twice.
    The reply decides what happens: registered (with what was charged), refused (nothing charged), wallet short, or unclear (a person checks). */
 interface Registration { id: string; reference: string; key: string; details: Record<string, string> }
@@ -235,6 +268,9 @@ Deno.serve(async (req) => {
         await db.rpc("sms_queue_done", { p_id: q.id, p_result: s.result });
         texts += 1;
       }
+      // Bulk texts in groups: one group per run (the drip wakes this function for each group).
+      const { data: group } = await db.rpc("bulk_sms_claim_group");
+      const grouped = (group?.rows ?? []).length ? await sendGroup(db, group.rows as QueuedText[]) : 0;
       // AFA forms waiting to be registered. Without the API key nothing is sent: the admins are told and register by hand.
       const afaKey = Deno.env.get("OTESSDATA_API_KEY")?.trim() ?? "";
       const { data: forms } = await db.rpc("service_registration_claim", { p_auto: Boolean(afaKey) });
@@ -246,18 +282,35 @@ Deno.serve(async (req) => {
       let reports = 0;
       const smsKey = Deno.env.get("VYNFY_API_KEY");
       const { data: due } = smsKey ? await db.rpc("service_sms_due") : { data: [] };
-      for (const d of (due ?? []) as { id: number; job_id: string }[]) {
-        let delivery = "unknown"; let reason: string | null = null; let raw: unknown = null;
+      // One question per job: a bulk group is one job with every number in it.
+      const jobs = new Map<string, number[]>();
+      for (const d of (due ?? []) as { id: number; job_id: string }[]) jobs.set(d.job_id, [...(jobs.get(d.job_id) ?? []), d.id]);
+      for (const [job, ids] of jobs) {
+        let http = 0; let body: unknown = null; let ok = false;
         try {
-          const res = await fetch(`https://sms.vynfy.com/api/v1/status/${encodeURIComponent(d.job_id)}`, { headers: { "X-API-Key": smsKey! }, signal: AbortSignal.timeout(15000) });
-          const reply = await res.json().catch(() => null);
-          raw = { http: res.status, reply: withoutText(reply) };
-          if (res.ok) { delivery = deliveryOf(reply); reason = reasonOf(reply); }
+          const res = await fetch(`https://sms.vynfy.com/api/v1/status/${encodeURIComponent(job)}`, { headers: { "X-API-Key": smsKey! }, signal: AbortSignal.timeout(15000) });
+          http = res.status; ok = res.ok; body = await res.json().catch(() => null);
         } catch { /* asked again on a later run */ }
-        await db.rpc("service_sms_report", { p_id: d.id, p_delivery: delivery, p_reason: reason, p_raw: raw });
-        reports += 1;
+        const reply = ok ? body : null;
+        // deno-lint-ignore no-explicit-any
+        const r = reply as any;
+        const messages: unknown[] = Array.isArray(r?.messages) ? r.messages : Array.isArray(r?.data?.messages) ? r.data.messages : [];
+        if (messages.length > 1) {
+          // A group: each number's own line of the reply, for every record of the job still waiting for an answer.
+          const { data: recs } = await db.from("service_sms").select("id, phone").eq("job_id", job).in("delivery", ["pending", "sent", "unknown"]);
+          const rows = ((recs ?? []) as { id: number; phone: string }[]).map((rec) => {
+            const mine = messages.find((m) => last9((m as { recipient?: unknown })?.recipient) === last9(rec.phone));
+            return { id: rec.id, delivery: mine ? deliveryOf(mine) : "unknown", reason: mine ? reasonOf(mine) : null, raw: { http, reply: mine ? withoutText(mine) : { summary: r?.summary ?? null } } };
+          });
+          if (rows.length) await db.rpc("service_sms_report_many", { p_rows: rows });
+          reports += rows.length;
+        } else {
+          const delivery = reply ? deliveryOf(reply) : "unknown"; const reason = reply ? reasonOf(reply) : null;
+          const raw = http ? { http, reply: withoutText(body) } : null;
+          for (const id of ids) { await db.rpc("service_sms_report", { p_id: id, p_delivery: delivery, p_reason: reason, p_raw: raw }); reports += 1; }
+        }
       }
-      return json({ confirmed, sent, texts, registered, reports });
+      return json({ confirmed, sent, texts, grouped, registered, reports });
     }
 
     // OtessData's webhook (it sends no "action"). What it says is not trusted: it only makes us ask OtessData, with our key, how the open registrations ended.

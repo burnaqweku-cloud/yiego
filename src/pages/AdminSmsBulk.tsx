@@ -6,9 +6,9 @@ import { Panel, Pill, Segmented, Stat, StatGrid, inputCls, type Tone } from "@/c
 import { formatAdminDate } from "@/lib/admin-data";
 import { cn } from "@/lib/utils";
 import {
-  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, ORDER_LABEL, creditCheck, creditsFor, creditsUsed, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hasFilters, hourLabel,
-  loadBulkNumbers, loadBulkPreview, loadBulkSends, loadBulkSetup, phaseLabel, phaseOf, problemText, remaining, sendingTime, setBulkSend, startBulkSend, textProblem,
-  type AgentStatus, type Audience, type BulkNumber, type BulkPerson, type BulkSend, type BulkSetup, type FilterForm, type NumberState, type OrderBy,
+  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, ORDER_LABEL, SEND_FROM, SEND_UNTIL, SPEEDS, creditCheck, creditsFor, creditsUsed, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hasFilters, hourLabel,
+  loadBulkNumbers, loadBulkPreview, loadBulkSends, loadBulkSetup, phaseLabel, phaseOf, problemText, remaining, sendingTime, setBulkSend, speedText, startBulkSend, textProblem,
+  type AgentStatus, type Audience, type BulkNumber, type BulkPerson, type BulkSend, type BulkSetup, type FilterForm, type NumberState, type OrderBy, type SpeedId,
 } from "@/lib/bulkSms";
 
 /* Admin → SMS → Bulk texts (6 Dec 2026). One text to many people, one number at a time. The database sends them
@@ -17,7 +17,6 @@ import {
 const DEFAULT_TEXT = "Good news! Fast delivery is back. Your orders now arrive in minutes again. Buy now at datayego.com";
 const AUDIENCE_NOTE = "Everyone who has had an order delivered on datayego.com, texted on their own number (account phone, else the number they typed at checkout). Never agents, store customers, admins, or anyone with an order still on its way.";
 const AGENTS_NOTE = "Main agents only, on their contact number. Never sub-agents (they only know their parent's store) or admins.";
-const HOURS = Array.from({ length: 25 }, (_, h) => h);
 const selectCls = "h-9 w-full rounded-lg border border-white/[0.1] bg-white/[0.03] px-2 text-[13px] text-foreground focus:border-primary/50 focus:outline-none";
 
 const phaseTone = (s: BulkSend): Tone => { const p = phaseOf(s); return p === "sending" ? "good" : p === "night" || p === "paused" ? "warn" : p === "stopped" ? "bad" : "muted"; };
@@ -73,9 +72,7 @@ export default function AdminSmsBulk() {
 function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; blocked: boolean; onStarted: () => Promise<void> }) {
   const [text, setText] = useState(DEFAULT_TEXT);
   const [sender, setSender] = useState("Dyverify");
-  const [gap, setGap] = useState("30");
-  const [fromHour, setFromHour] = useState(8);
-  const [toHour, setToHour] = useState(20);
+  const [speedId, setSpeedId] = useState<SpeedId>("50");
   const [audience, setAudience] = useState<Audience>("own_customers");
   const [form, setForm] = useState<FilterForm>(EMPTY_FORM);
   const [starting, setStarting] = useState(false);
@@ -101,18 +98,17 @@ function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; block
   const fresh = preview?.key === filtersKey;
   const people = fresh ? preview.count : 0;
   const problem = textProblem(text);
-  const gapSeconds = Number(gap);
-  const ends = useMemo(() => finishAt(people, gapSeconds, fromHour, toHour, new Date()), [people, gapSeconds, fromHour, toHour]);
-  const hoursOk = toHour > fromHour;
-  const canStart = !blocked && !starting && !problem && hoursOk && fresh && people > 0 && Boolean(setup?.senders.includes(sender));
+  const speed = SPEEDS.find((x) => x.id === speedId) ?? SPEEDS[0];
+  const ends = useMemo(() => finishAt(people, speed.gap, SEND_FROM, SEND_UNTIL, new Date(), speed.batch), [people, speed]);
+  const canStart = !blocked && !starting && !problem && fresh && people > 0 && Boolean(setup?.senders.includes(sender));
   const summary = filterSummary(audience, filters);
   const set = (patch: Partial<FilterForm>) => setForm((f) => ({ ...f, ...patch }));
 
   const start = async () => {
     if (!canStart) return;
-    if (!window.confirm(`Send this text to ${people.toLocaleString()} numbers (${AUDIENCE_LABEL[audience]}: ${summary.join(", ")}), one every ${gapSeconds} seconds, ${hourLabel(fromHour)} to ${hourLabel(toHour)} Ghana time?\n\n"${text.trim()}"\n\nA text that has gone can't be taken back.`)) return;
+    if (!window.confirm(`Send this text to ${people.toLocaleString()} numbers (${AUDIENCE_LABEL[audience]}: ${summary.join(", ")}), ${speedText(speed.batch, speed.gap)}?${ends ? ` The last ones go around ${formatAdminDate(ends.toISOString())}.` : ""}\n\n"${text.trim()}"\n\nA text that has gone can't be taken back.`)) return;
     setStarting(true);
-    try { await startBulkSend({ message: text.trim(), sender, audience, filters, gap: gapSeconds, fromHour, toHour }); toast.success("Started. You can close this page: the server keeps sending."); await onStarted(); }
+    try { await startBulkSend({ message: text.trim(), sender, audience, filters, gap: speed.gap, fromHour: SEND_FROM, toHour: SEND_UNTIL, batch: speed.batch }); toast.success("Started. You can close this page: the server keeps sending."); await onStarted(); }
     catch (e) { toast.error((e as Error).message); }
     finally { setStarting(false); }
   };
@@ -162,22 +158,16 @@ function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; block
               <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Sender name</span>
                 <select value={sender} onChange={(e) => setSender(e.target.value)} className={selectCls}>{(setup?.senders ?? ["Dyverify"]).map((s) => <option key={s} value={s}>{s}</option>)}</select>
               </label>
-              <div><span className="mb-1 block text-[12px] text-muted-foreground">Gap between texts</span>
-                <Segmented value={gap} onChange={setGap} options={[{ value: "15", label: "15 s" }, { value: "30", label: "30 s" }, { value: "60", label: "1 min" }]} />
+              <div><span className="mb-1 block text-[12px] text-muted-foreground">How fast</span>
+                <Segmented value={speedId} onChange={(v) => setSpeedId(v)} options={SPEEDS.map((x) => ({ value: x.id, label: x.label }))} />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Send from (Ghana time)</span>
-                <select value={fromHour} onChange={(e) => setFromHour(Number(e.target.value))} className={selectCls}>{HOURS.slice(0, 24).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
-              </label>
-              <label className="block"><span className="mb-1 block text-[12px] text-muted-foreground">Until</span>
-                <select value={toHour} onChange={(e) => setToHour(Number(e.target.value))} className={selectCls}>{HOURS.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
-              </label>
-            </div>
-            {!hoursOk && <p className="text-[12px] text-danger">The end must be after the start.</p>}
-            {people > 0 && hoursOk && (
+            <p className="text-[11px] leading-4 text-faint-foreground">{speed.batch > 1
+              ? `Each minute one request carries ${speed.batch} numbers; the SMS provider sends them and reports each number. If fewer than 7 in 10 get delivered, it slows down by itself.`
+              : "One text, then the next 30 seconds later. Slow, for small lists."}</p>
+            {people > 0 && (
               <p className="flex items-start gap-1.5 text-[12px] text-muted-foreground"><Clock size={13} className="mt-0.5 shrink-0" />
-                <span>About {durationText(sendingTime(people, gapSeconds))} of sending.{ends ? ` Started now, the last one goes around ${formatAdminDate(ends.toISOString())}.` : ""} Texts wait outside the hours you set.</span>
+                <span>All {people.toLocaleString()} go out in about {durationText(sendingTime(people, speed.gap, speed.batch))}.{ends ? ` Started now, it ends around ${formatAdminDate(ends.toISOString())}.` : ""} Texts only go out {hourLabel(SEND_FROM)} to {hourLabel(SEND_UNTIL)} Ghana time; anything left waits for the morning.</span>
               </p>
             )}
             {fresh && people > 0 && <CostLine texts={people} credits={setup?.credits ?? null} />}
@@ -331,14 +321,15 @@ function SendCard({ send: s, busy, onAct, open: startOpen = false }: { send: Bul
   const done = handled(s);
   const pct = s.total ? Math.round((done / s.total) * 100) : 0;
   const left = remaining(s);
-  const ends = s.status === "running" ? finishAt(left, s.gap_seconds, s.from_hour, s.to_hour, new Date()) : null;
+  const ends = s.status === "running" ? finishAt(left, s.gap_seconds, s.from_hour, s.to_hour, new Date(), s.batch_size) : null;
   const live = s.status === "running" || s.status === "paused";
 
   return (
     <Panel title={startOpen ? "Sending now" : formatAdminDate(s.created_at)} icon={startOpen ? Send : undefined} action={<Pill tone={phaseTone(s)}>{phaseLabel(s)}</Pill>}>
       <blockquote className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2 text-[13px] leading-5 text-foreground">{s.message}</blockquote>
       <p className="mt-1.5 flex flex-wrap items-center gap-1 text-[11.5px] text-muted-foreground"><span className="font-semibold text-foreground">{AUDIENCE_LABEL[s.audience] ?? s.audience}:</span>{filterSummary(s.audience, s.filters).map((t) => <Pill key={t}>{t}</Pill>)}</p>
-      <p className="mt-1 text-[11.5px] text-faint-foreground">From {s.sender} · one every {s.gap_seconds} s · {hourLabel(s.from_hour)} to {hourLabel(s.to_hour)} Ghana time · started {formatAdminDate(s.created_at)}</p>
+      <p className="mt-1 text-[11.5px] text-faint-foreground">From {s.sender} · {speedText(s.batch_size, s.gap_seconds)} · {hourLabel(s.from_hour)} to {hourLabel(s.to_hour)} Ghana time · started {formatAdminDate(s.created_at)}</p>
+      {s.slowed_at && <p className="mt-1 text-[11.5px] text-amber-700">Slowed down by itself {formatAdminDate(s.slowed_at)}: too few texts were being delivered.</p>}
 
       <div className="mt-3">
         <div className="flex items-baseline justify-between text-[12px]">
