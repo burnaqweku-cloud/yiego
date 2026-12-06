@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import {
-  moolreEventName, moolreLinkBody, moolreReceived, moolreSignatureHeader, parseMoolreSignature, readMoolreStatus, safeMoolreLink,
+  moolreAsk, moolreCustomerPesewas, moolreEventName, moolreLinkBody, moolrePaidMatches, moolreReceived, moolreSignatureHeader, parseMoolreSignature, readMoolreStatus, safeMoolreLink,
   storableMoolreCallback, verifyMoolreSignature,
 } from "../../supabase/functions/_shared/moolreCore";
 
@@ -53,9 +53,9 @@ describe("Moolre payment status", () => {
 });
 
 describe("Moolre payment links", () => {
-  it("builds a one-payment link body with the amount to two decimals", () => {
+  it("builds a one-payment link body asking the amount that leaves the customer paying our price", () => {
     expect(moolreLinkBody({ amount: 10.4, reference: "YG-1", email: "a@b.co", account: "11079206079136", redirect: "https://datayego.com/payment/success" })).toEqual({
-      type: 1, amount: "10.40", currency: "GHS", email: "a@b.co", externalref: "YG-1", reusable: "0", accountnumber: "11079206079136",
+      type: 1, amount: "9.80", currency: "GHS", email: "a@b.co", externalref: "YG-1", reusable: "0", accountnumber: "11079206079136",
       redirect: "https://datayego.com/payment/success",
     });
     expect(() => moolreLinkBody({ amount: 0, reference: "YG-1", email: "a@b.co", account: "1" })).toThrow();
@@ -88,5 +88,40 @@ describe("What reached our Moolre wallet", () => {
     expect(moolreReceived({ data: { amount: "101", value: "98.97" } })).toBe(98.97);
     expect(moolreReceived({ data: { value: 1 } })).toBe(1);
     for (const p of [{ data: { value: null } }, { data: {} }, { data: { value: "" } }, null, { data: { value: "abc" } }, { data: { value: -1 } }]) expect(moolreReceived(p)).toBeNull();
+  });
+});
+
+/* 6 Dec 2026: the customer pays only our price + 4%; Moolre's fee (1%, min 0.50, max 10, + network fee up to 1%) is
+   ours. These pairs are also checked against phase1.moolre_ask in the database: keep both in step. */
+export const MOOLRE_ASK_TABLE: [number, number][] = [
+  [4.26, 3.72], [9.36, 8.77], [21.84, 21.13], [6.24, 5.68], [14.04, 13.41], [20.8, 20.1], [10.4, 9.8], [1, 0.49],
+  [50, 49.01], [51, 50], [60, 58.82], [104, 101.96], [1040, 1019.8], [2000, 1970.3], [0.55, 0.55], [0.6, 0.1],
+];
+
+describe("Moolre: the customer pays only our price", () => {
+  it("asks Moolre for less, so price + Moolre's fee is our price (owner's GH₵4.26 → 4.80 example)", () => {
+    expect(moolreAsk(4.26)).toBe(3.72);
+    expect(moolreCustomerPesewas(372)).toBe(426);
+    for (const [total, ask] of MOOLRE_ASK_TABLE) expect(moolreAsk(total)).toBe(ask);
+  });
+  it("never makes the customer pay more than our price, and comes as close as a pesewa allows", () => {
+    for (let t = 62; t <= 200000; t += t < 2000 ? 1 : 997) {
+      const ask = Math.round(moolreAsk(t / 100) * 100);
+      expect(moolreCustomerPesewas(ask)).toBeLessThanOrEqual(t);
+      expect(moolreCustomerPesewas(ask + 1)).toBeGreaterThan(t);
+    }
+  });
+  it("asks the full amount when there is nothing to absorb the minimum fee from", () => {
+    expect(moolreAsk(0.55)).toBe(0.55);
+    expect(moolreAsk(0.59)).toBe(0.59);
+    expect(moolreAsk(0.6)).toBe(0.1);
+  });
+  it("accepts a payment of the asked amount or of the full amount, nothing else", () => {
+    expect(moolrePaidMatches(3.72, 4.26)).toBe(true);
+    expect(moolrePaidMatches(4.26, 4.26)).toBe(true);
+    expect(moolrePaidMatches(3.71, 4.26)).toBe(true);
+    expect(moolrePaidMatches(3.6, 4.26)).toBe(false);
+    expect(moolrePaidMatches(4.0, 4.26)).toBe(false);
+    expect(moolrePaidMatches(Number.NaN, 4.26)).toBe(false);
   });
 });

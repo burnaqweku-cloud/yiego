@@ -44,13 +44,50 @@ export async function moolreSignatureHeader(rawBody: string, secret: string, t =
   return `t=${t},v1=${await hmacHex(secret, `${t}.${rawBody}`)}`;
 }
 
-/** Body for a one-payment Moolre link (Web POS page). Amount as "12.34"; the reference is ours (externalref). */
+/* Moolre adds its own fee on its payment page, on top of the link amount (6 Dec 2026: a GH₵4.26 link showed GH₵4.80 =
+   4.26 + 0.50 fee + 0.04 network fee). Its fee is 1% with a minimum of GH₵0.50 and a maximum of GH₵10, plus a network
+   fee of up to 1%, both worked out on the link amount and rounded to the pesewa. The owner wants the customer to pay
+   only our price + 4%, as with Paystack, with Moolre's fee on our side: so the link asks for a little less (moolreAsk),
+   and what the customer pays after Moolre adds its fee is our price, or a few pesewas less when the network fee is
+   lower, never more. phase1.moolre_ask in the database is the same rule (settlement accepts the asked amount); keep
+   the two in step (src/lib/moolre.test.ts lists values both must give). */
+
+/** What the customer pays on Moolre's page for a link of `askPesewas` (network fee taken at its highest, 1%). */
+export function moolreCustomerPesewas(askPesewas: number): number {
+  const onePercent = Math.round(askPesewas / 100);
+  return askPesewas + Math.min(1000, Math.max(50, onePercent)) + onePercent;
+}
+
+/** The link amount (GHS) that makes the customer pay at most `total` once Moolre adds its fee. Amounts too small to
+ *  absorb the GH₵0.50 minimum (under GH₵0.10 would be left) are asked in full. */
+export function moolreAsk(total: number): number {
+  const t = Math.round(total * 100);
+  if (!Number.isFinite(t) || t <= 0) return total;
+  let x = Math.floor((t - 50) / 1.01);
+  if (x > 5000) x = Math.floor(t / 1.02);
+  if (x > 100000) x = Math.floor((t - 1000) / 1.01);
+  x = Math.max(0, x);
+  while (moolreCustomerPesewas(x + 1) <= t) x++;
+  while (x > 0 && moolreCustomerPesewas(x) > t) x--;
+  return x < 10 ? t / 100 : x / 100;
+}
+
+/** True when what Moolre says was paid is right for a payment of `charged`: the asked amount, or (links made before
+ *  6 Dec 2026, which asked the full amount) the full amount. Within 2 pesewas, as everywhere else. */
+export function moolrePaidMatches(paid: number, charged: number): boolean {
+  if (!Number.isFinite(paid) || !Number.isFinite(charged)) return false;
+  const p = Math.round(paid * 100);
+  return Math.abs(p - Math.round(charged * 100)) <= 2 || Math.abs(p - Math.round(moolreAsk(charged) * 100)) <= 2;
+}
+
+/** Body for a one-payment Moolre link (Web POS page). `amount` is what the customer should pay in all (our price +
+ *  4%); the link asks moolreAsk(amount). The reference is ours (externalref). */
 export function moolreLinkBody(input: { amount: number; reference: string; email: string; account: string; redirect?: string; callback?: string; metadata?: Record<string, unknown> }) {
   if (!Number.isFinite(input.amount) || input.amount < 0.1) throw new Error("Invalid Moolre payment amount");
   if (!input.reference || input.reference.length > 100 || !input.account) throw new Error("Invalid Moolre payment details");
   return {
     type: 1,
-    amount: input.amount.toFixed(2),
+    amount: moolreAsk(input.amount).toFixed(2),
     currency: "GHS",
     email: input.email,
     externalref: input.reference,

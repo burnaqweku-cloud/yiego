@@ -4,6 +4,7 @@ import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { calculateRefundQuote, validateRefundAgreement } from "../_shared/refundPolicy.ts";
 import { KORA_MIN_REFUND_GHS, koraConfigured, verifyKoraCharge } from "../_shared/kora.ts";
 import { checkMoolrePayment } from "../_shared/moolre.ts";
+import { moolrePaidMatches } from "../_shared/moolreCore.ts";
 
 // MTN verification fee deduction: refund-order re-verifies the actual fee, locks the order and books the retained fee.
 const REDUCED_ENABLED = true;
@@ -65,10 +66,11 @@ Deno.serve(async (req) => {
     const viaMoolre = paidIntent?.provider === "moolre";
     if (viaMoolre) {
       // Moolre-paid: confirm the payment with Moolre itself, by our own reference.
+      // Since 6 Dec 2026 a Moolre link asks less than our price (Moolre adds its fee on top; moolreAsk), so Moolre reports
+      // the asked amount; what the customer paid us is still the intent's amount.
       const charge = await checkMoolrePayment(String(paidIntent.provider_reference ?? ""));
-      const pesewas = Math.round(charge.amount * 100);
-      if (!charge.ok || !Number.isSafeInteger(pesewas) || Math.abs(pesewas - Math.round(Number(paidIntent.amount) * 100)) > 2) return json({ error: "Verified payment does not match this order" }, 409);
-      paidPesewas = pesewas;
+      if (!charge.ok || !moolrePaidMatches(charge.amount, Number(paidIntent.amount))) return json({ error: "Verified payment does not match this order" }, 409);
+      paidPesewas = Math.round(Number(paidIntent.amount) * 100);
     } else if (viaKora) {
       // Kora-paid: the order keeps Kora's reference in the same column. Confirm the charge with Kora itself.
       if (!order.paystack_reference) return json({ error: "No supported payment channel found" }, 409);
