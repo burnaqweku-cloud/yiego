@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
+import { durationText, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, textProblem, type BulkSend } from "@/lib/bulkSms";
+
+const FAST_BACK = "Good news! Fast delivery is back. Your orders now arrive in minutes again. Buy now at datayego.com";
+
+describe("bulk texts: words the networks drop", () => {
+  it("passes the owner's fast-delivery text (datayego.com is fine)", () => {
+    expect(textProblem(FAST_BACK)).toBeNull();
+    expect(FAST_BACK.length).toBe(98);
+  });
+  it("gives the same answers as phase1.bulk_sms_text_problem", () => {
+    expect(textProblem("Get 2GB now")).toBe("word:GB");
+    expect(textProblem("Your 5 GB bundle")).toBe("word:bundle");
+    expect(textProblem("MTN is fast")).toBe("word:mtn");
+    expect(textProblem("Buy data today")).toBe("word:data");
+    expect(textProblem("Gbolahan says hi")).toBeNull();
+    expect(textProblem("price ₵4")).toBe("special_characters");
+    expect(textProblem("see https://x.com")).toBe("word:link");
+    expect(textProblem("go to www.x.com")).toBe("word:link");
+    expect(textProblem("Your Results Checker")).toBe("word:results checker");
+    expect(textProblem("line one\nline two")).toBeNull();
+    expect(textProblem("   ")).toBe("empty");
+    expect(textProblem("a".repeat(161))).toBe("too_long");
+    expect(textProblem("a".repeat(160))).toBeNull();
+  });
+  it("says what to do in plain words", () => {
+    expect(problemText("word:mtn")).toContain('"mtn"');
+    expect(problemText("too_long")).toContain("160");
+    expect(friendlyBulkError("text_problem:word:GB")).toContain('"GB"');
+    expect(friendlyBulkError("one_already_running")).toContain("Another bulk text");
+    expect(friendlyBulkError("master_required")).toContain("owner");
+  });
+});
+
+describe("bulk texts: timing", () => {
+  it("adds up the sending time: 1,216 texts 30 seconds apart", () => {
+    expect(durationText(sendingTime(1216, 30))).toBe("10 hr 8 min");
+    expect(durationText(sendingTime(3, 30))).toBe("1 min");
+    expect(durationText(3_600_000)).toBe("1 hour");
+  });
+  it("only counts sending hours (Ghana = UTC)", () => {
+    // 07:30 Ghana: nothing goes before 8am; 1,216 texts end at 8:00 + 10 h 7.5 min = 18:07:30 the same day.
+    expect(finishAt(1216, 30, 8, 20, new Date("2026-12-06T07:30:00Z"))?.toISOString()).toBe("2026-12-06T18:07:30.000Z");
+    // Starting at 18:00, two hours of sending tonight (240 texts), the rest from 8am tomorrow.
+    expect(finishAt(1216, 30, 8, 20, new Date("2026-12-06T18:00:00Z"))?.toISOString()).toBe("2026-12-07T16:07:30.000Z");
+    expect(finishAt(0, 30, 8, 20, new Date())).toBeNull();
+  });
+  it("names the hours the way people say them", () => {
+    expect(hourLabel(8)).toBe("8am");
+    expect(hourLabel(20)).toBe("8pm");
+    expect(hourLabel(12)).toBe("12pm");
+    expect(hourLabel(24)).toBe("midnight");
+  });
+});
+
+describe("bulk texts: where a send stands", () => {
+  const send = (over: Partial<BulkSend>): BulkSend => ({ id: "x", message: FAST_BACK, sender: "Dyverify", audience: "own_customers", gap_seconds: 30, from_hour: 8, to_hour: 20,
+    status: "running", total: 10, next_at: "", created_at: "", updated_at: "", finished_at: null, counts: {}, hour_now: 10, ...over });
+  it("says Sending in hours and Waiting for the start time outside them", () => {
+    expect(phaseLabel(send({}))).toBe("Sending");
+    expect(phaseLabel(send({ hour_now: 21 }))).toBe("Waiting for 8am");
+    expect(phaseLabel(send({ status: "paused" }))).toBe("Paused");
+    expect(phaseLabel(send({ status: "done" }))).toBe("Finished");
+  });
+  it("counts what has been handled", () => {
+    expect(handled(send({ counts: { waiting: 6, sending: 1, delivered: 2, sent: 1 } }))).toBe(3);
+  });
+});

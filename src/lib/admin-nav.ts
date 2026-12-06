@@ -99,6 +99,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { id: "sms", label: "Overview", to: "/admin/sms", icon: MessageSquareText, end: true, keywords: ["sms", "text", "vynfy", "credits", "switch"] },
     { id: "sms-messages", label: "Messages", to: "/admin/sms/messages", icon: Inbox, keywords: ["sms", "delivered", "failed", "re-queue", "phone"] },
     { id: "sms-templates", label: "Templates", to: "/admin/sms/templates", icon: FileText, keywords: ["sms", "wording", "text", "template", "preview"] },
+    { id: "sms-bulk", label: "Bulk texts", to: "/admin/sms/bulk", icon: Send, keywords: ["bulk", "mass", "broadcast", "text everyone", "customers", "campaign", "sms all"] },
     { id: "sms-settings", label: "Settings", to: "/admin/sms/settings", icon: Settings2, keywords: ["sms", "sender", "test number", "switch", "store"] },
   ] },
   { id: "support", label: "Support", icon: LifeBuoy, pages: [

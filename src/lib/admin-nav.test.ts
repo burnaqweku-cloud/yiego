@@ -22,6 +22,7 @@ describe("admin menu", () => {
   it("finds a group's first page at its exact address", () => {
     expect(pageForPath("/admin/sms")?.id).toBe("sms");
     expect(pageForPath("/admin/sms/messages")?.id).toBe("sms-messages");
+    expect(pageForPath("/admin/sms/bulk")?.id).toBe("sms-bulk");
     expect(pageForPath("/admin/mtn-verification")?.id).toBe("mtn-queue");
     expect(pageForPath("/admin")?.id).toBe("overview");
     expect(pageForPath("/admin/orders")?.id).toBe("orders");
