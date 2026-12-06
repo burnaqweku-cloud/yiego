@@ -27,11 +27,16 @@ export type AgentStatus = "active" | "lapsed" | "awaiting_payment";
 export interface BulkFilters {
   min_orders?: number; max_orders?: number; last_within_days?: number; last_before_days?: number; first_since?: string;
   networks?: string[]; min_spent?: number; who?: "account" | "guest"; skip_texted_days?: number; agent_status?: AgentStatus;
+  /** Customers only: who gets it first. The server fills in "most_orders" when it is missing. */
+  order_by?: OrderBy;
 }
 export interface BulkPerson { phone: string; orders: number | null; spent: number | null; first_at: string | null; last_at: string | null; networks: string[] | null; account: boolean; agent_status: AgentStatus | null }
 
 export const AUDIENCE_LABEL: Record<Audience, string> = { own_customers: "Our own customers", agents: "Agents" };
 export const AGENT_STATUS_LABEL: Record<AgentStatus, string> = { active: "Plan running", lapsed: "Plan ran out", awaiting_payment: "Approved, never paid" };
+/** Who gets the text first (customers). Most orders: most orders, then most spent, then most recent. */
+export type OrderBy = "most_orders" | "recent";
+export const ORDER_LABEL: Record<OrderBy, string> = { most_orders: "Most orders first", recent: "Most recent first" };
 export const NETWORKS = [{ id: "mtn", label: "MTN" }, { id: "telecel", label: "Telecel" }, { id: "airteltigo", label: "AirtelTigo" }] as const;
 
 /** The filter controls on the page, as typed. */
@@ -39,13 +44,13 @@ export type TimesChoice = "any" | "once" | "2plus" | "5plus" | "custom";
 export type LastChoice = "any" | "within" | "before";
 export interface FilterForm {
   times: TimesChoice; minOrders: string; maxOrders: string; last: LastChoice; days: string; since: string;
-  networks: string[]; minSpent: string; who: "any" | "account" | "guest"; skipDays: string; agentStatus: AgentStatus;
+  networks: string[]; minSpent: string; who: "any" | "account" | "guest"; skipDays: string; agentStatus: AgentStatus; orderBy: OrderBy;
 }
-export const EMPTY_FORM: FilterForm = { times: "any", minOrders: "", maxOrders: "", last: "any", days: "14", since: "", networks: [], minSpent: "", who: "any", skipDays: "0", agentStatus: "active" };
+export const EMPTY_FORM: FilterForm = { times: "any", minOrders: "", maxOrders: "", last: "any", days: "14", since: "", networks: [], minSpent: "", who: "any", skipDays: "0", agentStatus: "active", orderBy: "most_orders" };
 
 const whole = (v: string) => { const n = Number(v); return v.trim() !== "" && Number.isInteger(n) && n > 0 ? n : undefined; };
 
-/** The form as the filters the server takes; empty or "any" choices are left out. */
+/** The form as the filters the server takes; empty or "any" choices are left out. Customers always carry the order. */
 export function buildFilters(audience: Audience, f: FilterForm): BulkFilters {
   const out: BulkFilters = {};
   const skip = whole(f.skipDays); if (skip) out.skip_texted_days = skip;
@@ -61,13 +66,19 @@ export function buildFilters(audience: Audience, f: FilterForm): BulkFilters {
   if (f.networks.length > 0 && f.networks.length < NETWORKS.length) out.networks = [...f.networks].sort();
   const spent = Number(f.minSpent); if (f.minSpent.trim() !== "" && spent > 0) out.min_spent = Math.round(spent * 100) / 100;
   if (f.who !== "any") out.who = f.who;
+  out.order_by = f.orderBy;
   return out;
+}
+
+/** True when the form narrows who gets it (the order alone narrows nothing). */
+export function hasFilters(f: BulkFilters): boolean {
+  return Object.keys(f).some((k) => k !== "agent_status" && k !== "order_by");
 }
 
 const dayWord = (n: number) => (n === 1 ? "1 day" : `${n} days`);
 const shortDate = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
-/** The filters in words, one short piece each, for the send card and the confirm box. */
+/** The filters in words, one short piece each, for the send card and the confirm box; then who goes first. */
 export function filterSummary(audience: Audience, f: BulkFilters = {}): string[] {
   const out: string[] = [];
   if (audience === "agents") out.push(AGENT_STATUS_LABEL[f.agent_status ?? "active"]);
@@ -85,7 +96,9 @@ export function filterSummary(audience: Audience, f: BulkFilters = {}): string[]
     if (f.who === "guest") out.push("Guests only");
   }
   if (f.skip_texted_days) out.push(`Not texted in the last ${dayWord(f.skip_texted_days)}`);
-  return out.length ? out : ["Everyone"];
+  if (!out.length) out.push("Everyone");
+  if (audience !== "agents" && f.order_by) out.push(ORDER_LABEL[f.order_by] ?? f.order_by);
+  return out;
 }
 
 /* ── The text ────────────────────────────────────────────────────────────────────────────────────────────────── */

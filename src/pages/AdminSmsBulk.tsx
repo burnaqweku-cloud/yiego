@@ -6,9 +6,9 @@ import { Panel, Pill, Segmented, Stat, StatGrid, inputCls, type Tone } from "@/c
 import { formatAdminDate } from "@/lib/admin-data";
 import { cn } from "@/lib/utils";
 import {
-  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, creditCheck, creditsFor, creditsUsed, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hourLabel,
+  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, ORDER_LABEL, creditCheck, creditsFor, creditsUsed, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hasFilters, hourLabel,
   loadBulkNumbers, loadBulkPreview, loadBulkSends, loadBulkSetup, phaseLabel, phaseOf, problemText, remaining, sendingTime, setBulkSend, startBulkSend, textProblem,
-  type AgentStatus, type Audience, type BulkNumber, type BulkPerson, type BulkSend, type BulkSetup, type FilterForm, type NumberState,
+  type AgentStatus, type Audience, type BulkNumber, type BulkPerson, type BulkSend, type BulkSetup, type FilterForm, type NumberState, type OrderBy,
 } from "@/lib/bulkSms";
 
 /* Admin → SMS → Bulk texts (6 Dec 2026). One text to many people, one number at a time. The database sends them
@@ -137,7 +137,7 @@ function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; block
             <p className="text-[12.5px] font-semibold text-foreground"><Users size={13} className="mr-1 inline text-primary-glow" />
               {fresh ? <><span className="text-[19px] tabular-nums">{people.toLocaleString()}</span> numbers match</> : "Counting…"}
             </p>
-            {Object.keys(filters).some((k) => k !== "agent_status") && <button type="button" onClick={() => setForm({ ...EMPTY_FORM, agentStatus: form.agentStatus })} className="text-[11.5px] font-semibold text-primary-glow hover:underline">Clear filters</button>}
+            {hasFilters(filters) && <button type="button" onClick={() => setForm({ ...EMPTY_FORM, agentStatus: form.agentStatus, orderBy: form.orderBy })} className="text-[11.5px] font-semibold text-primary-glow hover:underline">Clear filters</button>}
           </div>
           <p className="mt-0.5 text-[11.5px] text-muted-foreground">{summary.join(" · ")}</p>
           {previewError && <p className="mt-1 text-[12px] text-danger">{previewError}</p>}
@@ -231,6 +231,11 @@ function Filters({ audience, form, set, agentCounts }: { audience: Audience; for
   );
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="lg:col-span-2">
+        <span className={fieldLabel}>Who gets it first</span>
+        <Segmented value={form.orderBy} onChange={(v) => set({ orderBy: v })} options={(Object.keys(ORDER_LABEL) as OrderBy[]).map((k) => ({ value: k, label: ORDER_LABEL[k] }))} />
+        <p className="mt-1 text-[11px] leading-4 text-faint-foreground">{form.orderBy === "most_orders" ? "Customers with the most orders get it first (then the ones who spent most)." : "The customers who bought most recently get it first."}</p>
+      </div>
       <div>
         <span className={fieldLabel}>Times bought</span>
         <Segmented value={form.times} onChange={(v) => set({ times: v })} options={[{ value: "any", label: "Any" }, { value: "once", label: "Once only" }, { value: "2plus", label: "2+" }, { value: "5plus", label: "5+" }, { value: "custom", label: "From–to" }]} />
@@ -307,7 +312,7 @@ function PreviewList({ rows, total, agents, onMore, canMore }: { rows: BulkPerso
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-[11.5px] text-faint-foreground">Showing {rows.length.toLocaleString()} of {total.toLocaleString()}, most recent buyers first (they get it first too).
+          <p className="mt-1 text-[11.5px] text-faint-foreground">Showing {rows.length.toLocaleString()} of {total.toLocaleString()}, in the order they get it.
             {rows.length < total && canMore && <button type="button" onClick={onMore} className="ml-2 font-semibold text-primary-glow hover:underline">Show more</button>}
           </p>
         </>
@@ -343,7 +348,7 @@ function SendCard({ send: s, busy, onAct, open: startOpen = false }: { send: Bul
         <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full rounded-full bg-success" style={{ width: `${pct}%` }} /></div>
         {s.status === "paused" && s.pause_reason === "refused" && (
           <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/[0.06] p-2 text-[12px] text-danger"><TriangleAlert size={13} className="mt-0.5 shrink-0" />
-            Paused by itself: the SMS provider refused 5 texts in a row, most likely no credits left. Top up Vynfy, then press Resume.</p>
+            Paused by itself: the SMS provider refused 5 texts in a row, most likely no credits left. Top up Vynfy and it carries on by itself from where it stopped (it tries one text every 10 minutes), or press Resume.</p>
         )}
         <p className="mt-1 text-[11.5px] text-muted-foreground">
           <span className="font-semibold text-foreground">{creditsUsed(s).toLocaleString()} credits used</span> · {s.status === "done" && s.finished_at ? `Finished ${formatAdminDate(s.finished_at)}.`
