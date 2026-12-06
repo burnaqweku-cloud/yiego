@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Clock, MessageSquareText, Pause, Play, RefreshCw, Send, Square, TriangleAlert, Users } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Clock, Coins, MessageSquareText, Pause, Play, RefreshCw, Send, Square, TriangleAlert, Users } from "lucide-react";
 import { toast } from "sonner";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import { Panel, Pill, Segmented, Stat, StatGrid, inputCls, type Tone } from "@/components/admin/ui";
 import { formatAdminDate } from "@/lib/admin-data";
 import { cn } from "@/lib/utils";
 import {
-  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hourLabel,
+  AGENT_STATUS_LABEL, AUDIENCE_LABEL, EMPTY_FORM, creditCheck, creditsFor, creditsUsed, NETWORKS, ONE_TEXT, SKIP_LABEL, STATE_LABEL, buildFilters, count, durationText, filterSummary, finishAt, handled, hourLabel,
   loadBulkNumbers, loadBulkPreview, loadBulkSends, loadBulkSetup, phaseLabel, phaseOf, problemText, remaining, sendingTime, setBulkSend, startBulkSend, textProblem,
   type AgentStatus, type Audience, type BulkNumber, type BulkPerson, type BulkSend, type BulkSetup, type FilterForm, type NumberState,
 } from "@/lib/bulkSms";
@@ -180,6 +180,7 @@ function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; block
                 <span>About {durationText(sendingTime(people, gapSeconds))} of sending.{ends ? ` Started now, the last one goes around ${formatAdminDate(ends.toISOString())}.` : ""} Texts wait outside the hours you set.</span>
               </p>
             )}
+            {fresh && people > 0 && <CostLine texts={people} credits={setup?.credits ?? null} />}
             <button type="button" onClick={() => void start()} disabled={!canStart}
               className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-[13.5px] font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-faint-foreground">
               <Send size={14} />{starting ? "Starting…" : fresh ? `Start sending to ${people.toLocaleString()} numbers` : "Counting…"}
@@ -190,6 +191,22 @@ function NewSend({ setup, blocked, onStarted }: { setup: BulkSetup | null; block
         </section>
       </div>
     </Panel>
+  );
+}
+
+function CostLine({ texts, credits }: { texts: number; credits: BulkSetup["credits"] }) {
+  const left = credits?.remaining ?? null;
+  const check = creditCheck(texts, left);
+  const stale = Boolean(credits?.updated_at && Date.now() - Date.parse(credits.updated_at) > 24 * 3_600_000);
+  return (
+    <div className={cn("rounded-lg border p-2.5 text-[12px]", check.tone === "warn" ? "border-amber/40 bg-amber/[0.08]" : "border-white/[0.07] bg-white/[0.02]")}>
+      <p className="flex items-center gap-1.5 font-semibold text-foreground"><Coins size={13} className="text-primary-glow" />Costs about {creditsFor(texts).toLocaleString()} SMS credits (1 per text)</p>
+      <p className="mt-0.5 text-muted-foreground">
+        {left == null ? "Credits left on Vynfy: not known yet. It shows after the next text goes out." : <>Credits left on Vynfy: <span className="font-semibold tabular-nums text-foreground">{left.toLocaleString()}</span>{credits?.updated_at ? ` (as of ${formatAdminDate(credits.updated_at)})` : ""}.</>}
+      </p>
+      {stale && <p className="mt-0.5 text-faint-foreground">That figure is old. Vynfy tells us the real one with every text we send, so it updates as soon as the first text goes. Check your Vynfy balance if you are not sure.</p>}
+      {check.short != null && <p className="mt-1 font-semibold text-amber">Not enough for all of them: {check.short.toLocaleString()} short. Top up Vynfy first. If the credits run out, the send pauses itself and you get a phone alert.</p>}
+    </div>
   );
 }
 
@@ -324,8 +341,12 @@ function SendCard({ send: s, busy, onAct, open: startOpen = false }: { send: Bul
           <span className="tabular-nums text-muted-foreground">{pct}%</span>
         </div>
         <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full rounded-full bg-success" style={{ width: `${pct}%` }} /></div>
+        {s.status === "paused" && s.pause_reason === "refused" && (
+          <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/[0.06] p-2 text-[12px] text-danger"><TriangleAlert size={13} className="mt-0.5 shrink-0" />
+            Paused by itself: the SMS provider refused 5 texts in a row, most likely no credits left. Top up Vynfy, then press Resume.</p>
+        )}
         <p className="mt-1 text-[11.5px] text-muted-foreground">
-          {s.status === "done" && s.finished_at ? `Finished ${formatAdminDate(s.finished_at)}.`
+          <span className="font-semibold text-foreground">{creditsUsed(s).toLocaleString()} credits used</span> · {s.status === "done" && s.finished_at ? `Finished ${formatAdminDate(s.finished_at)}.`
             : s.status === "stopped" ? `Stopped${s.finished_at ? ` ${formatAdminDate(s.finished_at)}` : ""}. ${count(s, "stopped").toLocaleString()} numbers did not get it.`
             : s.status === "paused" ? `Paused with ${left.toLocaleString()} still to go.`
             : ends ? `${left.toLocaleString()} still to go · last one around ${formatAdminDate(ends.toISOString())}` : "Finishing the last ones."}

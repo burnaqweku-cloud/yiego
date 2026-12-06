@@ -60,7 +60,7 @@ interface Delivered { id: string; reference: string; kind?: string; name: string
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** result: "sent" (the provider took it), "failed" (it refused or could not be reached) or "skipped" (nothing to send with). */
-interface Sent { result: string; jobId?: string | null; why?: string | null }
+interface Sent { result: string; jobId?: string | null; why?: string | null; remaining?: number }
 async function sendSms(to: string, message: string, sender: string): Promise<Sent> {
   const key = Deno.env.get("VYNFY_API_KEY");
   const digits = to.replace(/\D/g, "");
@@ -70,7 +70,9 @@ async function sendSms(to: string, message: string, sender: string): Promise<Sen
     const res = await fetch("https://sms.vynfy.com/api/v1/send", { method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000),
       body: JSON.stringify({ sender: sender.slice(0, 11), recipients: [msisdn], message }) });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body?.success !== false) return { result: "sent", jobId: jobIdOf(body) };
+    // Vynfy's reply says how many credits are left (balance.remaining); kept so Admin -> SMS shows today's figure.
+    const left = Number(body?.balance?.remaining);
+    if (res.ok && body?.success !== false) return { result: "sent", jobId: jobIdOf(body), ...(body?.balance?.remaining != null && Number.isFinite(left) ? { remaining: left } : {}) };
     // Why the provider said no is kept with the text's record and in this function's log (its reason only, never the text or the number).
     const said = body?.message ?? body?.error ?? body?.errors ?? null;
     const why = `${res.status} ${typeof said === "string" ? said : JSON.stringify(said) ?? ""}`.trim().slice(0, 200);
@@ -99,6 +101,8 @@ async function logText(db: any, row: { order_id?: string; queue_id?: number; par
   // The record must never stop a send: a failed insert is only logged.
   const { error } = await db.from("service_sms").insert({ ...row, accepted: ok, job_id: ok ? s.jobId ?? null : null, refusal: ok ? null : s.why ?? "not accepted", delivery: ok ? "pending" : "failed" });
   if (error) console.log("sms record not kept", String(error.message ?? error).slice(0, 200));
+  // The same credits figure the order texts keep up to date (sms_settings.credits_remaining): bulk texts read it.
+  if (ok && typeof s.remaining === "number") await db.from("sms_settings").update({ credits_remaining: Math.round(s.remaining), credits_updated_at: new Date().toISOString() }).eq("id", true);
 }
 /* MTN AFA registration through OtessData. One request per order; the order reference is the Idempotency-Key, so a repeat can't be charged twice.
    The reply decides what happens: registered (with what was charged), refused (nothing charged), wallet short, or unclear (a person checks). */

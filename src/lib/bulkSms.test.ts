@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
-import { EMPTY_FORM, buildFilters, durationText, filterSummary, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, textProblem, type BulkSend } from "@/lib/bulkSms";
+import { EMPTY_FORM, buildFilters, creditCheck, creditsFor, creditsUsed, durationText, filterSummary, finishAt, friendlyBulkError, handled, hourLabel, phaseLabel, problemText, sendingTime, textProblem, type BulkSend } from "@/lib/bulkSms";
 
 const FAST_BACK = "Good news! Fast delivery is back. Your orders now arrive in minutes again. Buy now at datayego.com";
 
@@ -92,5 +92,18 @@ describe("bulk texts: filters", () => {
     const f = buildFilters("agents", { ...EMPTY_FORM, times: "once", agentStatus: "awaiting_payment", skipDays: "3" });
     expect(f).toEqual({ skip_texted_days: 3, agent_status: "awaiting_payment" });
     expect(filterSummary("agents", f)).toEqual(["Approved, never paid", "Not texted in the last 3 days"]);
+  });
+});
+
+describe("bulk texts: credits", () => {
+  it("costs one credit per number", () => {
+    expect(creditsFor(1217)).toBe(1217);
+    expect(creditCheck(1217, 1946)).toEqual({ tone: "good", short: null });
+    expect(creditCheck(1217, 1000)).toEqual({ tone: "warn", short: 217 });
+    expect(creditCheck(10, null)).toEqual({ tone: "muted", short: null });
+  });
+  it("counts what a send has used: every text the provider took", () => {
+    const s = { counts: { delivered: 61, sent: 14, sending: 1, not_delivered: 4, failed: 1, skipped: 2, waiting: 1133 } } as unknown as BulkSend;
+    expect(creditsUsed(s)).toBe(79);
   });
 });

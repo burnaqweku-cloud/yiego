@@ -13,10 +13,10 @@ export type NumberState = "waiting" | "sending" | "sent" | "delivered" | "not_de
 
 export interface BulkSend {
   id: string; message: string; sender: string; audience: Audience; filters?: BulkFilters; gap_seconds: number; from_hour: number; to_hour: number;
-  status: BulkStatus; total: number; next_at: string; created_at: string; updated_at: string; finished_at: string | null;
+  status: BulkStatus; pause_reason?: string | null; total: number; next_at: string; created_at: string; updated_at: string; finished_at: string | null;
   counts: Partial<Record<NumberState, number>>; hour_now: number;
 }
-export interface BulkSetup { senders: string[]; audiences: { id: Audience; count: number; counts?: Partial<Record<AgentStatus, number>> }[] }
+export interface BulkSetup { senders: string[]; credits?: { remaining: number | null; updated_at: string | null } | null; audiences: { id: Audience; count: number; counts?: Partial<Record<AgentStatus, number>> }[] }
 export interface BulkNumber { phone: string; state: NumberState; queued_at: string | null; sent_at: string | null; skipped: string | null; reason: string | null }
 
 /* ── Who gets it ─────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -178,6 +178,21 @@ export function durationText(ms: number): string {
 }
 /** Sending time alone, without the nights: texts × gap. */
 export const sendingTime = (texts: number, gapSeconds: number) => Math.max(0, texts - 1) * gapSeconds * 1000;
+
+/* ── What it costs ────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Vynfy charges one credit per text of up to 160 plain characters (the only kind a bulk text can be). */
+export const CREDITS_PER_TEXT = 1;
+export const creditsFor = (texts: number) => Math.max(0, texts) * CREDITS_PER_TEXT;
+/** Credits a send has used: every text Vynfy took (sent, delivered or not delivered later). */
+export const creditsUsed = (s: BulkSend) => (count(s, "sent") + count(s, "delivered") + count(s, "not_delivered")) * CREDITS_PER_TEXT;
+
+/** The cost line under the form: enough credits, not enough, or not known. */
+export function creditCheck(texts: number, remaining: number | null | undefined): { tone: "good" | "warn" | "muted"; short: number | null } {
+  if (remaining == null || !Number.isFinite(remaining)) return { tone: "muted", short: null };
+  const need = creditsFor(texts);
+  return need > remaining ? { tone: "warn", short: need - remaining } : { tone: "good", short: null };
+}
 
 /* ── Calls ───────────────────────────────────────────────────────────────────────────────────────────────────── */
 
