@@ -20,7 +20,20 @@ const context = { recipientPhone: "+233557206860", orderReference: "test-order",
 
 describe("DataSika MTN integration", () => {
   it("converts the test Ghana phone to DataSika local format", () => { expect(localPhone("+233557206860")).toBe("0557206860"); });
-  it("refuses non-MTN mappings", () => { expect(adapterFor("datasika")?.preflight({ ...context, supplierNetworkCode: "TELECEL" })).toEqual({ ok: false, reason: "datasika_mtn_only" }); });
+  it("takes AirtelTigo and Telecel numbers on their own network (7 Dec 2026)", () => {
+    const ds = adapterFor("datasika");
+    expect(ds?.preflight({ ...context, recipientPhone: "0271234567", supplierNetworkCode: "AirtelTigo" })).toEqual({ ok: true });
+    expect(ds?.preflight({ ...context, recipientPhone: "0501234567", supplierNetworkCode: "Telecel" })).toEqual({ ok: true });
+    expect(ds?.preflight({ ...context, recipientPhone: "0551234567", supplierNetworkCode: "Telecel" })).toEqual({ ok: false, reason: "number_prefix_is_mtn_not_telecel" });
+    expect(ds?.preflight({ ...context, supplierNetworkCode: "GLO" })).toEqual({ ok: false, reason: "datasika_network_unknown" });
+  });
+  it("buys an AirtelTigo bundle by its own product id", async () => {
+    const at = { services: { data_bundles: { available: true, items: [{ product_id: "mtn-one", network: "MTN", bundle_gb: 1, price: 3.9, currency: "GHS" }, { product_id: "at-one", network: "AirtelTigo", bundle_gb: 1, price: 3.8, currency: "GHS" }] } } };
+    const fetcher = mockApi([{ body: at }, { body: { order_id: "API-at", status: "Pending", amount_charged: 3.8 } }]);
+    const r = await adapterFor("datasika")?.purchase({ ...context, recipientPhone: "0271234567", supplierNetworkCode: "AirtelTigo" });
+    expect(r?.purchaseId).toBe("API-at");
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ product_id: "at-one", recipient: "0271234567" });
+  });
   it("buys the catalog product and retains the same retry key", async () => {
     const fetcher = mockApi([{ body: catalog }, { body: { order_id: "API-test", status: "Pending", amount_charged: 4 } }, { body: catalog }, { body: { order_id: "API-test", status: "Pending", amount_charged: 4, idempotent_replay: true } }]);
     const adapter = adapterFor("datasika"); if (!adapter) throw new Error("missing adapter");

@@ -269,8 +269,11 @@ const dataSika: SupplierAdapter = {
   preflight(context) {
     const detected = hub.networkFromPrefix(context.recipientPhone);
     if (!detected) return { ok: false, reason: "unrecognised_number_prefix" };
+    // MTN, and since 7 Dec 2026 AirtelTigo and Telecel too (owner: "connect ... AirtelTigo and Telecel" to DataSika).
+    // Older copies of this check refused anything but MTN ("datasika_mtn_only"); the database hands those refusals to
+    // DataSika's own sender, which runs this one (phase1.orders_datasika_route_requeue).
     const expected = ds.networkName(context.supplierNetworkCode).toUpperCase();
-    if (expected !== "MTN") return { ok: false, reason: "datasika_mtn_only" };
+    if (!["MTN", "AIRTELTIGO", "TELECEL"].includes(expected)) return { ok: false, reason: "datasika_network_unknown" };
     if (!/^0\d{9}$/.test(ds.localPhone(context.recipientPhone))) return { ok: false, reason: "invalid_recipient" };
     if (!Number.isFinite(Number(context.supplierCapacity)) || Number(context.supplierCapacity) <= 0) return { ok: false, reason: "invalid_capacity" };
     if (expected && expected !== detected) return { ok: false, reason: `number_prefix_is_${detected.toLowerCase()}_not_${expected.toLowerCase()}` };
