@@ -40,6 +40,19 @@ Deno.serve(async (req) => {
       const r = await ps(`/subaccount/${encodeURIComponent(sub)}`);
       return json({ http: r.http, ok: r.ok, message: r.message, subaccount: view(r.data) });
     }
+    if (action === "show") {
+      // Read-only: one of OUR sub accounts (site_settings paystack_finance.subaccounts) with its payouts not yet
+      // made and the last ones made.
+      const code = String(body.code ?? "");
+      const { data: set } = await db.from("site_settings").select("value").eq("key", "paystack_finance").maybeSingle();
+      const ours = Array.isArray(set?.value?.subaccounts) ? set.value.subaccounts as string[] : [];
+      if (!ours.includes(code)) return json({ error: "Not one of our sub accounts" }, 404);
+      const r = await ps(`/subaccount/${encodeURIComponent(code)}`);
+      const s = await ps(`/settlement?perPage=20&page=1&subaccount=${encodeURIComponent(code)}`);
+      const money = (v: unknown) => Math.round(Number(v ?? 0)) / 100;
+      const payouts = ((s.data ?? []) as Rec[]).map((x) => ({ id: x.id, status: x.status, date: x.settlement_date ?? null, gross: money(x.total_amount), fees: money(x.total_fees), net: money(x.effective_amount), created: x.createdAt ?? x.created_at ?? null }));
+      return json({ subaccount: view(r.data), payouts_ok: s.ok, payouts });
+    }
     if (action === "banks") {
       const r = await ps(`/bank?currency=GHS&type=mobile_money&perPage=100`);
       return json({ http: r.http, ok: r.ok, message: r.message, banks: ((r.data ?? []) as Rec[]).map((b) => ({ name: b.name, code: b.code, id: b.id, type: b.type })) });
