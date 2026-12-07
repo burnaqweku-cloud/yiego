@@ -62,6 +62,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   ] },
   { id: "sub-agents", label: "Sub-agents", icon: Network, pages: [
     { id: "sub-agents", label: "Overview", to: "/admin/sub-agents", icon: Network, keywords: ["sub agent", "sub-agents", "network", "parent", "programme", "recruit"] },
+    { id: "sub-agent-performance", label: "Performance", to: "/admin/sub-agents/performance", icon: TrendingUp, keywords: ["sub agent sales", "performance", "top sub-agents", "earnings"] },
     { id: "sub-agent-parents", label: "Parents", to: "/admin/sub-agents/parents", icon: Store, keywords: ["parent agent", "programme", "pause", "network fee"] },
     { id: "sub-agent-list", label: "All sub-agents", to: "/admin/sub-agents/list", icon: Users, keywords: ["sub agent", "move", "detach", "suspend", "grant months"] },
     { id: "sub-agent-applications", label: "Applications", to: "/admin/sub-agents/applications", icon: UserCheck, keywords: ["join", "apply", "network application"] },
