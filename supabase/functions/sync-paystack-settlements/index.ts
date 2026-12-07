@@ -1,7 +1,8 @@
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { requireCronSecret } from "../_shared/internal.ts";
-import { getPaystackSecretKey, paystackSubaccount } from "../_shared/paystack.ts";
+import { getPaystackSecretKey } from "../_shared/paystack.ts";
+import { paystackSettlementAccounts } from "../_shared/paystackAccounts.ts";
 
 /* Pulls Paystack settlements (payouts to the bank) and books each successful
    one in the finance ledger with its gross / net / fee split. Paystack sends
@@ -24,11 +25,10 @@ Deno.serve(async (req) => {
     const days = Math.min(Math.max(Number(body?.days ?? 45), 1), 365);
     const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
-    // Read the main account and the business subaccount: older sales settle to
-    // the first, everything since the switch to the second.
+    // Read the main account and every subaccount of ours: older sales settle to the first, later ones to the
+    // subaccount charges used at the time (the payout subaccount changed on 7 Dec 2026; the old one still pays out).
     const settlements: Settlement[] = [];
-    const sub = paystackSubaccount();
-    for (const account of [null, sub].filter((x, i, a) => a.indexOf(x) === i)) {
+    for (const account of await paystackSettlementAccounts(createSupabaseAdmin())) {
       for (let page = 1; page <= 10; page += 1) {
         const res = await fetch(`https://api.paystack.co/settlement?perPage=50&page=${page}&from=${from}${account ? `&subaccount=${encodeURIComponent(account)}` : ""}`, { headers: { Authorization: `Bearer ${getPaystackSecretKey()}` } });
         const payload = await res.json().catch(() => null);

@@ -1,7 +1,8 @@
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { requireCronSecret } from "../_shared/internal.ts";
-import { getPaystackSecretKey, paystackSubaccount } from "../_shared/paystack.ts";
+import { getPaystackSecretKey } from "../_shared/paystack.ts";
+import { paystackSettlementAccounts } from "../_shared/paystackAccounts.ts";
 
 /* Read-only provider comparison. Internal cron or verified administrator only.
    No combined held-money total is asserted: endpoint overlap is unproven. */
@@ -30,9 +31,8 @@ Deno.serve(async (req) => {
       const { data: role, error: roleError } = await db.rpc("admin_role", { p_user: auth.user.id });
       if (roleError || !["master", "admin", "staff"].includes(String(role))) return jsonResponse({ error: "Admin access required" }, { status: 403 });
     }
-    const sub = paystackSubaccount();
     const [balance, totals] = await Promise.all([ps("/balance"), ps("/transaction/totals")]);
-    const accounts = [null, sub].filter((x, i, a) => a.indexOf(x) === i);
+    const accounts = await paystackSettlementAccounts(db);
     const settlements: unknown[] = [];
     for (const account of accounts) {
       const list: any[] = [];

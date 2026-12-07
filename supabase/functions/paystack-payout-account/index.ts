@@ -44,6 +44,17 @@ Deno.serve(async (req) => {
       const r = await ps(`/bank?currency=GHS&type=mobile_money&perPage=100`);
       return json({ http: r.http, ok: r.ok, message: r.message, banks: ((r.data ?? []) as Rec[]).map((b) => ({ name: b.name, code: b.code, id: b.id, type: b.type })) });
     }
+    if (action === "create") {
+      // A new subaccount of its own for that number: 0% to the main account (100% settles there), automatic payouts.
+      // Refused unless confirm_name is exactly the name Paystack resolves for the number right now.
+      if (!/^0\d{9}$/.test(number) || !bank) return json({ error: "number (10 digits) and bank code required" }, 400);
+      const r = await ps(`/bank/resolve?account_number=${number}&bank_code=${encodeURIComponent(bank)}`);
+      const name = r.ok ? String(r.data?.account_name ?? "") : "";
+      if (!name || String(body.confirm_name ?? "") !== name) return json({ error: "Name check failed: not created", resolved_name: name || null, message: r.message }, 409);
+      const c = await ps(`/subaccount`, { method: "POST", body: JSON.stringify({ business_name: String(body.business_name ?? name).slice(0, 100), settlement_bank: bank, account_number: number, percentage_charge: 0, description: "DataYego payouts" }) });
+      await db.from("audit_logs").insert({ actor_user_id: body.actor ?? null, action: "paystack_subaccount_created", target_type: "paystack_subaccount", before_value: null, after_value: { http: c.http, ok: c.ok, message: c.message, subaccount: view(c.data) }, reason: String(body.reason ?? "").slice(0, 300) || null });
+      return json({ http: c.http, ok: c.ok, message: c.message, subaccount: view(c.data) });
+    }
     if (action === "resolve" || action === "set") {
       if (!/^0\d{9}$/.test(number) || !bank) return json({ error: "number (10 digits) and bank code required" }, 400);
       const r = await ps(`/bank/resolve?account_number=${number}&bank_code=${encodeURIComponent(bank)}`);
