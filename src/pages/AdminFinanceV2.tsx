@@ -79,8 +79,10 @@ export default function AdminFinanceV2() {
     const stock = num("stock_services");
     if (stock !== 0) supplierLines.push({ code: "stock_services", name: "Result checker stock", amount: stock, reportedAt: null, reported: true });
     const owed: Line[] = balances.filter((x) => x.kind === "liability").map((x) => ({ code: x.code, name: x.name, amount: Number(x.balance) }));
-    const bank = num("bank"), capital = num("outside_funding"), kora = kor.held.total, moolre = mool.held.net;
-    return { bank, capital, kora, moolre, supplierLines, owed, ...financeProfit({ bank, paystack: ps.held.total, kora, moolre, suppliers: supplierLines, owed, capital }) };
+    // Bank 2 (8 Dec 2026): Paystack's payouts from the new sub account land with a second person (Jude, 0557375894);
+    // the first bank keeps what was paid out before. Both are ours, so profit counts both.
+    const bank = num("bank"), bank2 = num("bank2"), capital = num("outside_funding"), kora = kor.held.total, moolre = mool.held.net;
+    return { bank, bank2, capital, kora, moolre, supplierLines, owed, ...financeProfit({ bank: bank + bank2, paystack: ps.held.total, kora, moolre, suppliers: supplierLines, owed, capital }) };
   }, [balances, suppliers, ps.held, kor.held, mool.held]);
 
   return <div className="space-y-6">
@@ -102,7 +104,8 @@ export default function AdminFinanceV2() {
 
     {view && ps.held && <>
       <StatGrid cols={3}>
-        <Stat label="Money at bank" value={<Money value={view.bank} />} icon={Banknote} tone="good" note="Master balance" to="/admin/finance/master" />
+        <Stat label="Money at bank" value={<Money value={view.bank} />} icon={Banknote} tone="good" note="Master balance · Ishmael · 0536529090" to="/admin/finance/master" />
+        <Stat label="Money at bank 2" value={<Money value={view.bank2} />} icon={Banknote} tone="good" note="Jude · 0557375894 · Paystack pays out here from 8 Dec" />
         <Stat label="Money at Paystack" value={<Money value={ps.held.total} />} icon={PiggyBank} note="From Paystack · tap for details" to="/admin/finance-v2/paystack" />
         <Stat label="Money at Kora" value={<Money value={view.kora} />} icon={PiggyBank} note={<>
           <span className="block">Available: {formatGHS(kor.held?.available ?? 0)}</span>
@@ -144,7 +147,7 @@ export default function AdminFinanceV2() {
         })()} />
       </StatGrid>
       <p className="break-words text-xs leading-5 tabular-nums text-muted-foreground">
-        Bank {formatGHS(view.bank)} + Paystack {formatGHS(ps.held.total)}{view.kora !== 0 ? <> + Kora {formatGHS(view.kora)}</> : null}{view.moolre !== 0 ? <> + Moolre {formatGHS(view.moolre)}</> : null} + suppliers {formatGHS(view.supplierTotal)} − owed {formatGHS(view.owedTotal)} − capital {formatGHS(view.capital)} = <span className="font-semibold text-foreground">{formatGHS(view.profit)}</span>
+        Bank {formatGHS(view.bank)} + Bank 2 {formatGHS(view.bank2)} + Paystack {formatGHS(ps.held.total)}{view.kora !== 0 ? <> + Kora {formatGHS(view.kora)}</> : null}{view.moolre !== 0 ? <> + Moolre {formatGHS(view.moolre)}</> : null} + suppliers {formatGHS(view.supplierTotal)} − owed {formatGHS(view.owedTotal)} − capital {formatGHS(view.capital)} = <span className="font-semibold text-foreground">{formatGHS(view.profit)}</span>
       </p>
 
       <Panel title="At suppliers" icon={Store} note={`total ${formatGHS(view.supplierTotal)}`}>
@@ -241,7 +244,7 @@ function MoveFromMoolreModal({ open, onClose, onDone, view }: { open: boolean; o
 
 function TakeOutModal({ open, onClose, onDone, profit }: { open: boolean; onClose: () => void; onDone: () => void; profit: number | null }) {
   const [kind, setKind] = useState<"spend" | "withdraw">("spend");
-  const [from, setFrom] = useState<"bank" | "kora_held">("bank");
+  const [from, setFrom] = useState<"bank" | "bank2" | "kora_held">("bank");
   const [amount, setAmount] = useState(""); const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
     const v = Number(amount);
@@ -254,13 +257,14 @@ function TakeOutModal({ open, onClose, onDone, profit }: { open: boolean; onClos
     setAmount(""); setReason(""); onDone(); onClose();
   };
   const v = Number(amount) || 0;
+  const fromName = from === "kora_held" ? "Kora balance" : from === "bank2" ? "Bank 2" : "Bank";
   return <Modal open={open} onClose={() => { if (!busy) onClose(); }} label="Take money out">
     <div className="w-[min(92vw,420px)] space-y-4 p-5"><h2 className="text-lg font-semibold">Take money out</h2>
-      <div className="flex gap-2">{([["bank", "From the bank"], ["kora_held", "From Kora balance"]] as const).map(([k, label]) =>
+      <div className="flex gap-2">{([["bank", "From the bank"], ["bank2", "From bank 2"], ["kora_held", "From Kora balance"]] as const).map(([k, label]) =>
         <Button key={k} type="button" variant={from === k ? "soft" : "quiet"} onClick={() => setFrom(k)} className="h-auto flex-1 whitespace-normal text-[13px]">{label}</Button>)}</div>
       <div className="flex gap-2">{([["spend", "Business cost"], ["withdraw", "Return capital"]] as const).map(([k, label]) =>
         <Button key={k} type="button" variant={kind === k ? "soft" : "quiet"} onClick={() => setKind(k)} className="h-auto flex-1 whitespace-normal text-[13px]">{label}</Button>)}</div>
-      <p className="text-xs leading-5 text-muted-foreground">{kind === "spend" ? `Subscriptions, SMS, tools and other costs. ${from === "kora_held" ? "Kora balance" : "Bank"} and profit both go down.` : `Money given back to partners. ${from === "kora_held" ? "Kora balance" : "Bank"} and capital both go down, so profit stays the same.`}</p>
+      <p className="text-xs leading-5 text-muted-foreground">{kind === "spend" ? `Subscriptions, SMS, tools and other costs. ${fromName} and profit both go down.` : `Money given back to partners. ${fromName} and capital both go down, so profit stays the same.`}</p>
       <Field label="Amount (GH₵)"><input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
       <Field label={kind === "spend" ? "What was it for?" : "Who received it?"}><input className={inputCls} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       {profit !== null && v > 0 && <p className="text-sm">Profit after this: <Money value={kind === "spend" ? profit - v : profit} /></p>}
