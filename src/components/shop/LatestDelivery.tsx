@@ -11,7 +11,8 @@ import "./latest-delivery.css";
 /* The two pieces of the latest delivery that the shop band shows (ShopBand): the order's own board, and the line
    under it saying what the network is doing right now. */
 
-/** The white board: the order itself, then its journey from the minute it was paid to the minute it landed.
+/** The white board: the order itself (size only: no number, not even hidden, owner 8 Dec 2026: "some people might
+    just feel like their number is going out in public"), then its journey from the minute it was paid to the minute it landed.
     `head` is an optional first line (the wallet card names the delivery there, since its own headline is the balance). */
 export function DeliveryBoard({ d, head }: { d: Delivery; head?: ReactNode }) {
   const mark = networkMark(d.network);
@@ -22,7 +23,7 @@ export function DeliveryBoard({ d, head }: { d: Delivery; head?: ReactNode }) {
       {head}
       <p className="yg-latest__order">
         <span className="yg-latest__net" data-tone={mark.tone} aria-hidden="true">{mark.text}</span>
-        <span className="yg-latest__what"><b>{d.gb}GB</b><span className="sr-only"> {d.network}</span><em>to {d.phone}</em></span>
+        <span className="yg-latest__what"><b>{d.gb}GB</b><span className="sr-only"> {d.network}</span><em>bundle delivered</em></span>
         {day && <span className="yg-latest__day">{day}</span>}
       </p>
       <div className="yg-latest__trip">
@@ -129,10 +130,10 @@ export function DeliveryStrip({ network, speed, className }: { network: string; 
   const paid = clockParts(d.paidAt); const landed = clockParts(d.deliveredAt);
   const day = dayLabel(d);
   return (
-    <section className={cn("yg-strip", className)} aria-label={`The latest ${d.network} order delivered`}>
+    <section className={cn("yg-strip", className)} aria-label={`How long the last ${d.network} order took`}>
       <div className="yg-strip__top">
         <span className="yg-latest__net" data-tone={mark.tone} aria-hidden="true">{mark.text}</span>
-        <p className="yg-strip__what"><span>Latest {d.network} delivery</span><b>{d.gb}GB<em>to {d.phone}</em></b></p>
+        <p className="yg-strip__what"><span>Last {d.network} order took</span><b>{d.gb}GB<em>bundle delivered</em></b></p>
         <p className="yg-strip__took"><b>{tookLabel(d)}</b>{day && <span>{day}</span>}</p>
       </div>
       {/* keyed by the order, so the line draws again when a newer delivery takes its place */}

@@ -12,7 +12,9 @@ import { speedPhrase, speedPill, type NetworkSpeed } from "@/hooks/useDeliverySp
    latest real delivery is shown however long it took. It still needs a delivery in the last FRESH_HOURS and a network
    that is not paused, since there is nothing true to show without one and nobody can buy while it is paused. */
 
-export interface LatestDelivery { network: string; gb: number; phone: string; paidAt: number; deliveredAt: number; ageSeconds: number }
+/* No number, not even hidden (owner, 8 Dec 2026: "some people might just feel like their number is going out in public"):
+   the card says how long the last order took, its size and its two times. A "phone" from the server is ignored. */
+export interface LatestDelivery { network: string; gb: number; paidAt: number; deliveredAt: number; ageSeconds: number }
 
 /** Slower than this is not a delivery to show off: it is the same line the speed pill turns amber at. */
 export const MAX_MINUTES = 30;
@@ -29,14 +31,13 @@ export function readLatest(raw: unknown): Record<string, LatestDelivery> {
   for (const [network, value] of Object.entries(raw as Record<string, unknown>)) {
     if (network.startsWith("_") || !value || typeof value !== "object") continue;
     const d = value as Record<string, unknown>;
-    const phone = typeof d.phone === "string" ? d.phone.trim() : "";
     const gb = Number(d.gb); const ageSeconds = Number(d.age_seconds);
     const paidAt = typeof d.paid_at === "string" ? Date.parse(d.paid_at) : NaN;
     const deliveredAt = typeof d.delivered_at === "string" ? Date.parse(d.delivered_at) : NaN;
-    if (!network.trim() || !/^0\d{2}\*+\d{2}$/.test(phone)) continue;
+    if (!network.trim()) continue;
     if (!Number.isFinite(gb) || gb <= 0 || !Number.isFinite(ageSeconds) || ageSeconds < 0) continue;
     if (!Number.isFinite(paidAt) || !Number.isFinite(deliveredAt) || deliveredAt < paidAt) continue;
-    out[network] = { network, gb, phone, paidAt, deliveredAt, ageSeconds };
+    out[network] = { network, gb, paidAt, deliveredAt, ageSeconds };
   }
   return out;
 }

@@ -27,7 +27,7 @@ export default function ShopBand({ network, speed }: { network: string; speed: N
   const { latest: d, range } = useDeliveryNow(network, speed);
   const delivery = d ? (
     <>
-      <DeliveryBoard key={boardKey(d)} d={d} head={<p className="yg-latest__lead"><span className="yg-latest__dot" aria-hidden="true" /><span>Latest {d.network} delivery</span><b>{tookLabel(d)}</b></p>} />
+      <DeliveryBoard key={boardKey(d)} d={d} head={<p className="yg-latest__lead"><span className="yg-latest__dot" aria-hidden="true" /><span>Last {d.network} order took</span><b>{tookLabel(d)}</b></p>} />
       <DeliveryNow network={d.network} speed={speed} latest={d} />
     </>
   ) : range ? <DeliveryRangeBoard key={`${range.network}-${range.text}`} r={range} /> : null;

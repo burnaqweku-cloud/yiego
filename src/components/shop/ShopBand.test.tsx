@@ -29,9 +29,10 @@ describe("the band at the top of the shop", () => {
   it("names the page for a visitor and shows the newest delivery: how long, when paid, when it landed, the speed now", async () => {
     render(<ShopBand network="MTN" speed={quick} />);
     expect(screen.getByRole("heading", { level: 1, name: "Buy Ghana data online" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Latest MTN delivery")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Last MTN order took")).toBeInTheDocument());
     expect(screen.getByText("10 minutes")).toBeInTheDocument();
-    expect(screen.getByText("to 024*****51")).toBeInTheDocument();
+    expect(screen.getAllByText("bundle delivered").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/\*\*|024/);   // no number, not even hidden
     expect(screen.getByText("2GB")).toBeInTheDocument();
     expect(screen.getByText("Today")).toBeInTheDocument();
     expect(screen.getByText("Paid").parentElement).toHaveTextContent("1:57PM");
@@ -43,14 +44,14 @@ describe("the band at the top of the shop", () => {
 
   it("follows the network it is given", async () => {
     render(<ShopBand network="AirtelTigo" speed={quiet} />);
-    await waitFor(() => expect(screen.getByText("Latest AirtelTigo delivery")).toBeInTheDocument());
-    expect(screen.getByText("to 027*****92")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Last AirtelTigo order took")).toBeInTheDocument());
+    expect(document.body.textContent).not.toMatch(/\*\*|027/);
     expect(screen.getByText("about 10 minutes")).toBeInTheDocument();   // the card's own time, not "delivering fast"
   });
 
   it("says the card's time on the right-now line, not the hour's middle value (owner, 21 Nov 2026)", async () => {
     render(<ShopBand network="MTN" speed={{ ...quick, median_minutes: 3.6 }} />);
-    await waitFor(() => expect(screen.getByText("Latest MTN delivery")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Last MTN order took")).toBeInTheDocument());
     expect(screen.getByText("10 minutes")).toBeInTheDocument();
     expect(screen.getByText("about 10 minutes")).toBeInTheDocument();
     expect(screen.queryByText("about 4 minutes")).not.toBeInTheDocument();
@@ -60,16 +61,16 @@ describe("the band at the top of the shop", () => {
     const { rerender } = render(<ShopBand network="MTN" speed={{ ...quick, median_minutes: 84 }} />);
     await Promise.resolve(); await Promise.resolve();
     expect(screen.getByText("Buy Ghana data online")).toBeInTheDocument();
-    expect(screen.queryByText(/Latest MTN delivery/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last MTN order took/)).not.toBeInTheDocument();
     rerender(<ShopBand network="MTN" speed={undefined} />);
-    expect(screen.queryByText(/Latest MTN delivery/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last MTN order took/)).not.toBeInTheDocument();
     rerender(<ShopBand network="Telecel" speed={quiet} />);
     expect(screen.queryByText(/Latest Telecel delivery/)).not.toBeInTheDocument();
   });
 
   it("shows no totals and never talks about refunds or failure", async () => {
     const { container } = render(<ShopBand network="MTN" speed={quick} />);
-    await waitFor(() => expect(screen.getByText("Latest MTN delivery")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Last MTN order took")).toBeInTheDocument());
     expect(container.textContent).not.toMatch(/refund|not delivered|fail|orders delivered|since|customers/i);
   });
 
@@ -79,7 +80,7 @@ describe("the band at the top of the shop", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Good (morning|afternoon|evening), Ama/);
     expect(screen.getByText("Your wallet")).toBeInTheDocument();
     expect(container.querySelector(".yg-purse__money")).toHaveTextContent("24.50");
-    await waitFor(() => expect(screen.getByText("Latest MTN delivery")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Last MTN order took")).toBeInTheDocument());
     expect(container.querySelectorAll(".yg-band")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Add money/ }));
     expect(state.opened).toBe(1);

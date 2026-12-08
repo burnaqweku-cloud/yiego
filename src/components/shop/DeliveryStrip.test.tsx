@@ -21,9 +21,10 @@ describe("the small latest-delivery board on the home page", () => {
 
   it("shows which order, how long it took, and its two times", async () => {
     const { container } = render(<DeliveryStrip network="MTN" speed={quick} />);
-    await waitFor(() => expect(screen.getByText("Latest MTN delivery")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Last MTN order took")).toBeInTheDocument());
     expect(screen.getByText("10 minutes")).toBeInTheDocument();
-    expect(screen.getByText("to 024*****51")).toBeInTheDocument();
+    expect(screen.getAllByText("bundle delivered").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/\*\*|024/);   // no number, not even hidden
     expect(screen.getByText("Today")).toBeInTheDocument();
     expect(container.querySelector(".yg-strip__trip")).toHaveTextContent("Paid 1:57PM");
     expect(container.querySelector(".yg-strip__trip")).toHaveTextContent("Delivered 2:08PM");

@@ -15,14 +15,14 @@ const quiet: NetworkSpeed = { window: "none", sample: 0, median_minutes: 0 };
 describe("reading the latest deliveries", () => {
   it("keeps a real order, by network", () => {
     const all = readLatest({ MTN: row(), AirtelTigo: row({ gb: "1.00", phone: "027*****92" }) });
-    expect(all.MTN).toEqual({ network: "MTN", gb: 1, phone: "055*****15", paidAt: at("2026-11-14T13:03:15.9Z"), deliveredAt: at("2026-11-14T13:20:07.4Z"), ageSeconds: 381 });
+    expect(all.MTN).toEqual({ network: "MTN", gb: 1, paidAt: at("2026-11-14T13:03:15.9Z"), deliveredAt: at("2026-11-14T13:20:07.4Z"), ageSeconds: 381 });
     expect(all.AirtelTigo.gb).toBe(1);
   });
 
   it("drops anything it cannot stand behind", () => {
     expect(readLatest(null)).toEqual({});
     expect(readLatest([row()])).toEqual({});
-    expect(readLatest({ MTN: row({ phone: "0551234515" }) })).toEqual({});            // a whole number is never shown
+    expect(readLatest({ MTN: row({ phone: "0551234515" }) }).MTN).not.toHaveProperty("phone"); // no number is ever kept
     expect(readLatest({ MTN: row({ gb: 0 }) })).toEqual({});
     expect(readLatest({ MTN: row({ paid_at: "nonsense" }) })).toEqual({});
     expect(readLatest({ MTN: row({ delivered_at: "2026-11-14T13:00:00+00:00" }) })).toEqual({}); // landed before it was paid
@@ -35,8 +35,8 @@ describe("whether the delivery is shown", () => {
   const all = readLatest({ MTN: row() });
 
   it("shows a quick, recent delivery while the network is not slow", () => {
-    expect(deliveryToShow(all, "MTN", quick)?.phone).toBe("055*****15");
-    expect(deliveryToShow(all, "MTN", quiet)?.phone).toBe("055*****15");
+    expect(deliveryToShow(all, "MTN", quick)?.gb).toBe(1);
+    expect(deliveryToShow(all, "MTN", quiet)?.gb).toBe(1);
   });
 
   it("waits for the live speed before showing anything", () => {
@@ -88,7 +88,7 @@ describe("the owner's switch (Admin → Status)", () => {
   });
   it("on: shows a slow delivery, and shows it while the network is slow", () => {
     expect(deliveryToShow(slow, "MTN", quick)).toBeNull();
-    expect(deliveryToShow(slow, "MTN", quick, true)?.phone).toBe("055*****15");
+    expect(deliveryToShow(slow, "MTN", quick, true)?.gb).toBe(1);
     expect(deliveryToShow(slow, "MTN", { ...quick, median_minutes: 95, at_least: true }, true)).not.toBeNull();
   });
   it("on: still needs a recent delivery, a known speed and an open network", () => {
