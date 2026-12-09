@@ -1,7 +1,7 @@
 import { isCancellableUnpaid } from "../../supabase/functions/_shared/unpaidOrder";
 import type { AdminOrderRow } from "./admin-data";
 
-export const ADMIN_ORDER_COLUMNS = "id, order_reference, product_id, recipient_phone, guest_email, amount, cost_amount, paid_at, currency, status, payment_status, supplier_status, supplier_order_reference, supplier_purchase_id, supplier_retry_after, supplier_retry_count, failure_reason, admin_resolution_status, admin_resolution_reason, admin_resolution_updated_at, wallet_ledger_entry_id, payment_provider, created_at, updated_at, data_products(name, capacity_gb), networks(name, code), suppliers(code, name, public_name), agent_id, agent_price, agent_margin, agents(slug, store_name)";
+export const ADMIN_ORDER_COLUMNS = "id, order_reference, product_id, recipient_phone, guest_email, amount, cost_amount, paid_at, currency, status, payment_status, supplier_status, supplier_order_reference, supplier_purchase_id, supplier_retry_after, supplier_retry_count, failure_reason, admin_resolution_status, admin_resolution_reason, admin_resolution_updated_at, wallet_ledger_entry_id, payment_provider, created_at, updated_at, data_products(name, capacity_gb), networks(name, code), suppliers(code, name, public_name), agent_id, agent_price, agent_margin, agents(slug, store_name, parent_agent_id), api_client_id, api_reference";
 
 export function exactOrderReference(value: string): string | null {
   const reference = value.trim().toUpperCase();
