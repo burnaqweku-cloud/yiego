@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { NUMBER_NETWORK_LABEL } from "@/lib/numberNetwork";
 import { BadgePercent, Rocket, Search, Store, UserCheck } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -27,7 +28,7 @@ const TAB_PATH: Record<Tab, string> = { overview: "/admin/agents", applications:
 const TAB_TITLE: Record<Tab, string> = { overview: "Agents", applications: "Applications", agents: "All agents", subscriptions: "Subscriptions", payouts: "Payments", promos: "Plan & promos", launch: "Launch" };
 interface Grant { id: string; agent_id: string; months: number; from_date: string; until_date: string; note: string | null; created_at: string }
 interface SubPayment { provider_reference: string; amount: number; status: string; verified_at: string | null; created_at: string; user_id: string | null; metadata: { agent_id?: string; percent_off?: number } | null }
-interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; status: string; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null }
+interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: string; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => adminDatabase() as unknown as { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> };
 
@@ -302,7 +303,7 @@ export default function AdminAgents() {
                     ? <p className="mt-2 rounded-lg bg-amber/10 px-2.5 py-1.5 text-[11.5px] font-semibold text-amber">New number: last paid to {before}. Check the name on the MoMo before sending.</p> : null; })()}
                   <div className="mt-2 flex items-baseline justify-between gap-3 text-[12px]">
                     <span className="shrink-0 text-faint-foreground">To MoMo</span>
-                    <span className="min-w-0 truncate text-right"><span className="font-semibold tabular-nums text-foreground">{p.momo_number}</span>{p.momo_name ? <span className="text-faint-foreground"> · {p.momo_name}</span> : null}</span>
+                    <span className="min-w-0 truncate text-right"><span className="font-semibold tabular-nums text-foreground">{p.momo_number}</span>{p.momo_network === "mtn" || p.momo_network === "telecel" || p.momo_network === "at" ? <span className="font-semibold text-primary-glow"> · {NUMBER_NETWORK_LABEL[p.momo_network]}</span> : <span className="text-amber"> · network not given</span>}{p.momo_name ? <span className="text-faint-foreground"> · {p.momo_name}</span> : null}</span>
                   </div>
                 </div>
                 {(p.status === "requested" || p.status === "approved") && <div className="mt-3 flex gap-2"><Button size="sm" className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button><Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>}

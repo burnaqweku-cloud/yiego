@@ -3,18 +3,23 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { formatGHS } from "@/lib/format";
 import { fmt, p1, useAgent } from "@/components/agent/AgentShell";
-import PayoutNumber from "@/components/agent/PayoutNumber";
+import PayoutNumber, { payoutNetwork } from "@/components/agent/PayoutNumber";
+import { NUMBER_NETWORK_LABEL } from "@/lib/numberNetwork";
 
 export default function AgentEarnings() {
   const { agent, orders, payouts, plan, reload } = useAgent();
   const pendingOrders = orders.filter((o) => !["delivered", "refunded", "cancelled"].includes(o.status));
   const pending = pendingOrders.reduce((a, o) => a + Number(o.agent_margin ?? 0), 0);
   const [amount, setAmount] = useState(""); const [busy, setBusy] = useState(false);
+  const network = payoutNetwork(agent.momo_network);
+  // A saved number without its network can't be paid safely (owner, 9 Dec 2026), so withdrawing waits for it.
+  const askNetwork = Boolean(agent.momo_number) && !network;
+  const goToNetwork = () => document.getElementById("payout-number")?.scrollIntoView({ behavior: "smooth", block: "center" });
   const fee = (v: number) => plan ? Math.max(v * plan.payout_fee_rate, plan.payout_fee_minimum) : 0;
   const request = async () => {
     const v = Number(amount); if (!(v > 0)) return;
     setBusy(true); const { data, error } = await p1().rpc("agent_request_payout", { p_amount: v }); setBusy(false);
-    if (error) { const m = String(error.message); toast.error(m.includes("momo_number_missing") ? "Add your MoMo number first (just above)." : m.startsWith("below_minimum") ? `Minimum is ${formatGHS(Number(m.split(":")[1]))}` : m.includes("insufficient") ? "Not enough earnings." : m.includes("already_pending") ? "You already have a withdrawal waiting." : m); return; }
+    if (error) { const m = String(error.message); toast.error(m.includes("momo_number_missing") ? "Add your MoMo number first (just above)." : m.includes("momo_network_missing") ? "Select your MoMo number network first (just above)." : m.startsWith("below_minimum") ? `Minimum is ${formatGHS(Number(m.split(":")[1]))}` : m.includes("insufficient") ? "Not enough earnings." : m.includes("already_pending") ? "You already have a withdrawal waiting." : m); return; }
     toast.success(`Requested. You'll receive ${formatGHS(Number((data as { net: number }).net))}.`); setAmount(""); void reload();
   };
   return (
@@ -26,9 +31,13 @@ export default function AgentEarnings() {
       <PayoutNumber />
       <div className="onyx-panel rounded-2xl p-4">
         <p className="text-[13.5px] font-semibold text-foreground">Withdraw to MoMo</p>
-        <p className="mt-0.5 text-[12px] text-muted-foreground">Minimum {formatGHS(plan?.payout_minimum ?? 20)} · {plan && (plan.payout_fee_rate > 0 || plan.payout_fee_minimum > 0) ? <>fee {(plan.payout_fee_rate * 100).toFixed(0)}% (at least {formatGHS(plan.payout_fee_minimum)})</> : "no withdrawal fee"} · to {agent.momo_number ?? "— add your MoMo number above"} · <Link to="/agent/help?a=withdrawing" className="text-primary-glow">How withdrawals work</Link></p>
-        <div className="mt-3 flex gap-2"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" className="onyx-field flex-1" /><button type="button" onClick={() => void request()} disabled={busy || !agent.momo_number} className="onyx-btn-primary px-4 py-2 text-[13px] disabled:opacity-50">Withdraw</button></div>
-        {Number(amount) > 0 && plan && <p className="mt-2 text-[12px] text-faint-foreground">{fee(Number(amount)) > 0 ? <>Fee {formatGHS(fee(Number(amount)))} · you receive </> : "You receive "}<b className="text-foreground">{formatGHS(Number(amount) - fee(Number(amount)))}</b></p>}
+        <p className="mt-0.5 text-[12px] text-muted-foreground">Minimum {formatGHS(plan?.payout_minimum ?? 20)} · {plan && (plan.payout_fee_rate > 0 || plan.payout_fee_minimum > 0) ? <>fee {(plan.payout_fee_rate * 100).toFixed(0)}% (at least {formatGHS(plan.payout_fee_minimum)})</> : "no withdrawal fee"} · to {agent.momo_number ? `${agent.momo_number}${network ? ` (${NUMBER_NETWORK_LABEL[network]})` : ""}` : "— add your MoMo number above"} · <Link to="/agent/help?a=withdrawing" className="text-primary-glow">How withdrawals work</Link></p>
+        {askNetwork ? (
+          <button type="button" onClick={goToNetwork} className="onyx-btn-primary mt-3 w-full px-4 py-2.5 text-[13.5px]">Select your MoMo number network</button>
+        ) : (
+          <div className="mt-3 flex gap-2"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" className="onyx-field flex-1" /><button type="button" onClick={() => void request()} disabled={busy || !agent.momo_number} className="onyx-btn-primary px-4 py-2 text-[13px] disabled:opacity-50">Withdraw</button></div>
+        )}
+        {!askNetwork && Number(amount) > 0 && plan && <p className="mt-2 text-[12px] text-faint-foreground">{fee(Number(amount)) > 0 ? <>Fee {formatGHS(fee(Number(amount)))} · you receive </> : "You receive "}<b className="text-foreground">{formatGHS(Number(amount) - fee(Number(amount)))}</b></p>}
       </div>
       <div className="onyx-panel rounded-2xl p-3">
         <p className="px-1 text-[13px] font-semibold text-foreground">Withdrawals</p>
