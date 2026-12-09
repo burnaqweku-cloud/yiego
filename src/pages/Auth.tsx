@@ -2,13 +2,14 @@ import Band from "@/components/layout/Band";
 import { useEffect, useMemo, useState } from "react";
 import { pendingInvite } from "@/lib/referrals";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, Phone, UserRound } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, Phone, SquarePlus, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import Wordmark from "@/components/brand/Wordmark";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/store/auth-context";
 import { myAgentStatus } from "@/lib/agents";
+import { deviceKind, runningAsApp } from "@/lib/appInstall";
 
 type Mode = "login" | "signup" | "forgot" | "check-email";
 
@@ -132,6 +133,7 @@ export default function Auth() {
                   {mode === "login" && <button type="button" className="block w-full text-right text-xs font-semibold text-primary-glow" onClick={() => setMode("forgot")}>Forgot password?</button>}
                   <Button type="submit" className="w-full" disabled={submitting || (mode === "signup" && (!phoneValid || !passwordValid))}>{submitting && <Loader2 className="animate-spin" size={16} />}{mode === "login" ? "Sign in" : "Create account"}</Button>
                 </form>
+                <StaySignedInTip />
                 <div className="yg-soft mt-5 p-4 text-center text-sm font-medium text-muted-foreground">{mode === "login" ? "No account yet?" : "Already have an account?"} <button type="button" className="font-semibold text-primary-glow" onClick={() => setMode(mode === "login" ? "signup" : "login")}>{mode === "login" ? "Create one" : "Sign in"}</button></div>
               </>
             )}
@@ -144,4 +146,21 @@ export default function Auth() {
 
 function AuthField({ icon: Icon, label, children, trailing }: { icon: typeof Mail; label: string; children: React.ReactNode; trailing?: React.ReactNode }) {
   return <label className="block"><span className="mb-1.5 block text-[13px] font-bold text-foreground">{label}</span><div className="yg-field flex items-center gap-2 px-4"><Icon size={17} className="text-faint-foreground" />{children}{trailing}</div></label>;
+}
+
+/* 9 Dec 2026 (owner): an iPhone customer had to sign in every time in Safari. Safari forgets a site's sign-in in a
+   Private tab, after about 7 days away, and in apps' own browsers (TikTok, Instagram); the Home Screen app keeps it.
+   In 30 days iPhone Safari accounts signed in 2.4 times each against 1.2 on Android. So iPhone visitors in a browser
+   are pointed to the Home Screen steps on /app (which opens on the iPhone tab by itself). Main site only: stores have
+   their own sign-in page and never link to us. */
+function StaySignedInTip() {
+  const show = useMemo(() => deviceKind() === "iphone" && !runningAsApp(), []);
+  if (!show) return null;
+  return (
+    <Link to="/app" className="mt-4 flex items-center gap-3 rounded-xl border border-primary-glow/25 bg-primary/[0.07] px-3.5 py-3 text-left">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/15 text-primary-glow"><SquarePlus size={18} /></span>
+      <span className="min-w-0 flex-1 text-[13px] leading-5 text-foreground"><b className="font-semibold">On iPhone?</b> Add DataYego to your Home Screen to stay signed in.</span>
+      <span className="shrink-0 text-[12.5px] font-semibold text-primary-glow">See how</span>
+    </Link>
+  );
 }
