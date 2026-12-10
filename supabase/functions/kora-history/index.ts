@@ -1,7 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 /* Read-only look at Kora's GHS balance and balance history (9 Dec 2026: checking two GH₵20 agent payouts the owner
-   made on 8 Dec that never showed in Kora's dashboard). Internal cron secret only. Changes nothing. */
+   made on 8 Dec that never showed in Kora's dashboard). Internal cron secret only. Changes nothing.
+   10 Dec 2026: `charges` (up to 30 of our Kora references) asks Kora what happened to each checkout (owner: did the
+   customer start paying or only open the page?). Only the status fields come back, never the customer's details. */
 Deno.serve(async (req) => {
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -22,5 +24,17 @@ Deno.serve(async (req) => {
     k(`/balances/history?currency=GHS&limit=50&date_from=${from}`),
     body.reference ? k(`/transactions/${encodeURIComponent(String(body.reference))}`) : Promise.resolve(null),
   ]);
-  return json({ balances: bal.body?.data ?? bal, history: hist.body?.data ?? hist, lookup: payouts?.body ?? null });
+  const refs = Array.isArray(body.charges) ? (body.charges as unknown[]).map(String).filter((r) => /^[A-Za-z0-9_-]{4,80}$/.test(r)).slice(0, 30) : [];
+  const charges = await Promise.all(refs.map(async (ref) => {
+    const r = await k(`/charges/${encodeURIComponent(ref)}`);
+    const d = (r.body?.data ?? {}) as Record<string, unknown>;
+    const pick = (key: string) => (d[key] === undefined ? undefined : d[key]);
+    return {
+      reference: ref, http: r.http, ok: r.body?.status ?? null, message: r.body?.message ?? null,
+      status: pick("status"), amount: pick("amount"), amount_paid: pick("amount_paid"), fee: pick("fee"),
+      payment_method: pick("payment_method") ?? pick("channel"), response: pick("response_message") ?? pick("message") ?? pick("failure_reason"),
+      keys: Object.keys(d),
+    };
+  }));
+  return json({ balances: bal.body?.data ?? bal, history: hist.body?.data ?? hist, lookup: payouts?.body ?? null, charges });
 });
