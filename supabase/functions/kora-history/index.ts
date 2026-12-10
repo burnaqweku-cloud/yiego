@@ -34,6 +34,16 @@ Deno.serve(async (req) => {
       status: pick("status"), amount: pick("amount"), amount_paid: pick("amount_paid"), fee: pick("fee"),
       payment_method: pick("payment_method") ?? pick("channel"), response: pick("response_message") ?? pick("message") ?? pick("failure_reason"),
       keys: Object.keys(d),
+      // What Kora recorded for each try on its page: status and reason only (no phone numbers or names).
+      attempts: Array.isArray(d.payment_attempts) ? (d.payment_attempts as Record<string, unknown>[]).slice(0, 10).map((a) => {
+        const keep: Record<string, unknown> = {};
+        for (const key of ["status", "message", "response_message", "failure_reason", "payment_method", "channel", "type", "created_at", "date_created", "processor_response"]) if (a?.[key] !== undefined) keep[key] = a[key];
+        for (const [key, value] of Object.entries(a ?? {})) if (value && typeof value === "object" && !Array.isArray(value)) keep[`${key}_keys`] = Object.keys(value as Record<string, unknown>);
+        const mm = (a?.mobile_money ?? a?.mobileMoney) as Record<string, unknown> | undefined;
+        if (mm && typeof mm === "object") { for (const key of ["provider", "network", "status", "message"]) if (mm[key] !== undefined) keep[`mobile_money_${key}`] = mm[key]; }
+        keep.keys = Object.keys(a ?? {});
+        return keep;
+      }) : null,
     };
   }));
   return json({ balances: bal.body?.data ?? bal, history: hist.body?.data ?? hist, lookup: payouts?.body ?? null, charges });
