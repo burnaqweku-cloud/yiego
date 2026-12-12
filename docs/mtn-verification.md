@@ -43,6 +43,7 @@ Refusals are written as `supplier.fulfillment_blocked` with reason `earlier_atte
 
 ## Safety rules (12 Dec 2026)
 
+- Every DataSika send is written down before DataSika is called (placeholder purchase row, db/phase1/20261212_datasika_send_marker.sql). If the reply is lost, the next send reuses the same Idempotency-Key, so DataSika returns the same order. The three orders hit by this on 12 Dec (YG-570FA38B11, YG-BBAE9010AA, YG-140A43F79A) were linked to the DataSika orders they already had (event supplier.recovered_after_timeout); DataSika then reported them failed, so they wait for DataSika's refund.
 - `phase1.datasika_release_number` (database function, live) only releases a DataSika order that is paid, processing,
   on hold for verification, has no supplier reference, is not under a send/refund lock, has no supplier-accepted purchase
   without a recorded supplier refund (`supplier.refund_confirmed` or `supplier.fallback` after it), and has been released
