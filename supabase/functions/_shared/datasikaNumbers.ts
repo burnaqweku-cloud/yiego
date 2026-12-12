@@ -21,6 +21,8 @@ export interface Eligibility {
   checkState: string | null;
   retryAfterSec: number | null;
   message: string | null;
+  /** Why the call failed (network error name and text); only set when nothing came back. */
+  detail?: string | null;
 }
 
 export function localPhone(phone: unknown): string {
@@ -42,8 +44,9 @@ export async function checkEligibility(recipient: string, timeoutMs = 15_000): P
       body: JSON.stringify({ recipient, service: "data_bundles" }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
-    return { ok: false, httpStatus: 0, status: "no_answer", canOrderNow: false, eligible: null, enforced: null, checkState: null, retryAfterSec: 30, message: null };
+  } catch (err) {
+    const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { ok: false, httpStatus: 0, status: "no_answer", canOrderNow: false, eligible: null, enforced: null, checkState: null, retryAfterSec: 30, message: null, detail: detail.slice(0, 160) };
   }
   // deno-lint-ignore no-explicit-any
   const p = (await res.json().catch(() => null)) as any;

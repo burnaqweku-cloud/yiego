@@ -4,7 +4,7 @@
    { action: "sweep" }                 ask DataSika (POST /api-eligibility, no product_id) about every number whose
                                        DataSika order is held for MTN verification, and release each number that
                                        DataSika says can be ordered now (can_order_now) to the DataSika sender.
-                                       Runs every 15 minutes (cron 'datasika-number-sweep', internal secret) and from the
+                                       Runs every 3 minutes, 25 numbers a run (cron 'datasika-number-sweep', internal secret) and from the
                                        admin page's "Check all with DataSika" button (signed-in admin, two-step).
    { action: "check", phones: [...] }  the same for the given numbers only (admin, up to 100).
 
@@ -15,7 +15,11 @@ import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { checkEligibility, eachLimited, localPhone, saveEligibility } from "../_shared/datasikaNumbers.ts";
 
-const MAX_NUMBERS = 150;
+/* DataSika's API is itself hosted on Supabase Edge Functions, so every ask counts toward Supabase's per-run budget for
+   function-to-function calls: 30 per 60 s per trace (since 6 Mar 2026). Asks past it fail at once with RateLimitError
+   and never reach DataSika (12 Dec: exactly 30 of every run got through). So one run asks at most 25 numbers, and the
+   schedule runs every 3 minutes instead; each run is its own trace with its own budget. */
+const MAX_NUMBERS = 25;
 const FRESH_MS = 2 * 60_000;
 /* DataSika's live check can take a while when a provider is slow (it keeps checking in the background and answers the
    next ask from its record). Each ask waits up to 25 s, 8 at a time, and no new ask starts after 95 s, so a run always
@@ -75,16 +79,18 @@ Deno.serve(async (req) => {
       numbers = [...new Set((rows ?? []).map((r: { recipient_phone_normalized: string }) => r.recipient_phone_normalized))].filter((n) => /^0\d{9}$/.test(n));
     }
 
-    // Least recently asked first; skip numbers asked about in the last 2 minutes.
+    // Least recently asked first (answered or not); skip numbers asked about in the last 2 minutes.
     const { data: known } = numbers.length ? await db.from("datasika_number_checks").select("msisdn, checked_at").in("msisdn", numbers) : { data: [] };
+    const { data: asks } = numbers.length ? await db.from("datasika_number_asks").select("msisdn, asked_at").in("msisdn", numbers) : { data: [] };
     const lastAsked = new Map<string, number>((known ?? []).map((k: { msisdn: string; checked_at: string }) => [k.msisdn, new Date(k.checked_at).getTime()]));
+    for (const a of (asks ?? []) as Array<{ msisdn: string; asked_at: string }>) lastAsked.set(a.msisdn, Math.max(lastAsked.get(a.msisdn) ?? 0, new Date(a.asked_at).getTime()));
     const now = Date.now();
     const skipped = numbers.filter((n) => (lastAsked.get(n) ?? 0) > now - FRESH_MS);
     const todo = numbers.filter((n) => !skipped.includes(n)).sort((a, b) => (lastAsked.get(a) ?? 0) - (lastAsked.get(b) ?? 0)).slice(0, MAX_NUMBERS);
 
     const counts = { asked: todo.length, skipped_recent: skipped.length, left_for_next_run: Math.max(0, numbers.length - skipped.length - todo.length),
       ready: 0, released_orders: 0, still_checking: 0, not_eligible: 0, unable_to_verify: 0, not_enforced: 0, errors: 0 };
-    const results: Array<{ phone: string; status: string; can_order_now: boolean; check_state: string | null; released: number }> = [];
+    const results: Array<{ phone: string; status: string; can_order_now: boolean; check_state: string | null; released: number; detail?: string | null }> = [];
     const errorKinds: Record<string, number> = {};
     let retryAfter = 0;
     const source = who.by === "schedule" ? "sweep" : action === "check" ? "admin_check" : "admin_sweep";
@@ -95,10 +101,11 @@ Deno.serve(async (req) => {
       if (Date.now() - started > RUN_BUDGET_MS) { notReached += 1; return; }
       const e = await checkEligibility(n, ASK_TIMEOUT_MS);
       await saveEligibility(db, n, e, source);
+      await db.from("datasika_number_asks").upsert({ msisdn: n, asked_at: new Date().toISOString(), last_error: e.ok ? null : (e.detail ?? `${e.httpStatus}:${e.status}`).slice(0, 160) });
       let released = 0;
       if (!e.ok) {
         counts.errors += 1;
-        const kind = `${e.httpStatus || "no_answer"}:${e.status}`;
+        const kind = e.httpStatus ? `${e.httpStatus}:${e.status}` : `no_answer:${(e.detail ?? "unknown").slice(0, 80)}`;
         errorKinds[kind] = (errorKinds[kind] ?? 0) + 1;
         retryAfter = Math.max(retryAfter, e.retryAfterSec ?? 0);
       } else {
@@ -111,7 +118,7 @@ Deno.serve(async (req) => {
         else if (e.status === "unable_to_verify") counts.unable_to_verify += 1;
         else counts.not_eligible += 1;
       }
-      results.push({ phone: `${n.slice(0, 3)}•••${n.slice(7)}`, status: e.ok ? e.status : `error_${e.httpStatus || "no_answer"}`, can_order_now: e.canOrderNow, check_state: e.checkState, released });
+      results.push({ phone: `${n.slice(0, 3)}•••${n.slice(7)}`, status: e.ok ? e.status : `error_${e.httpStatus || "no_answer"}`, can_order_now: e.canOrderNow, check_state: e.checkState, released, ...(e.ok ? {} : { detail: e.detail ?? null }) });
     });
     counts.asked -= notReached;
     counts.left_for_next_run += notReached;

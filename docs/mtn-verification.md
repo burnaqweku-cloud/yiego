@@ -5,13 +5,15 @@ unscheduled after automatic re-sends bought 123 orders twice from DataBundlesHub
 
 ## DataSika (automatic)
 
-DataSika-held orders are checked every 15 minutes by `datasika-numbers` (cron `datasika-number-sweep`), or from
+DataSika-held orders are checked every 3 minutes (25 numbers a run) by `datasika-numbers` (cron `datasika-number-sweep`), or from
 **Check all with DataSika now** / a row's **Check** button. It calls `POST /api-eligibility`, branches only on
 `can_order_now`, and treats `check_state: still_checking` as pending, not a final no. `phase1.datasika_release_number`
 releases only held orders DataSika never accepted back to its sender, writing `supplier.number_approved`.
 Signed `datasika-webhook` notifications release on `number.ready`; signature is hex HMAC-SHA256 of the raw body
 using the entire `DATASIKA_WEBHOOK_SECRET` (`whsec_…`). Answers live in `phase1.datasika_number_checks`; events are
 deduplicated in `phase1.datasika_webhook_events`.
+
+Supabase allows an Edge Function only 30 calls to other Edge Functions per 60 s per run (DataSika is hosted on Supabase Edge Functions), so a run asks at most 25 numbers; the 220 DBH-held orders were moved to DataSika's automatic check on 12 Dec 2026 at the owner's request (event supplier.moved_to_datasika, audit order.moved_to_datasika_check).
 
 The public checker follows MTN's Delivered-by supplier through `phase1.mtn_checker_supplier()`: DataSika has no
 submit step (`submit: false`) and v2 callers receive `checking`; DBH keeps its existing flow. Only DBH orders may

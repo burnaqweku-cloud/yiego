@@ -123,7 +123,7 @@ export default function AdminMtnVerification() {
       <label className="flex items-center gap-2 rounded-lg border border-white/[0.1] px-3"><Search size={13} className="text-faint-foreground" /><input aria-label="Number or order" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Number or order" className={`${inputCls} h-9 w-full border-0 bg-transparent px-0`} /></label>
       <Panel title="DataSika · automatic" icon={ShieldCheck}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-[70ch] text-[13px] leading-relaxed text-muted-foreground">DataSika orders are checked every 15 minutes and sent on their own as soon as DataSika says the number can receive bundles. DataSika also tells us the moment a number passes. A refusal never costs anything.</p>
+          <p className="max-w-[70ch] text-[13px] leading-relaxed text-muted-foreground">DataSika orders are checked every 3 minutes, 25 numbers at a time, and sent on their own as soon as DataSika says the number can receive bundles. DataSika also tells us the moment a number passes. A refusal never costs anything.</p>
           <button type="button" disabled={dsChecking !== null || !queue} onClick={() => void runDataSika()} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] px-3.5 py-2 text-[12.5px] font-semibold disabled:opacity-50"><ShieldCheck size={14} />{dsChecking === "all" ? "Checking…" : "Check all with DataSika now"}</button>
         </div>
         <div className="my-3 flex flex-wrap gap-2 text-[12px]">
