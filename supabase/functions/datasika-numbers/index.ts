@@ -4,7 +4,7 @@
    { action: "sweep" }                 ask DataSika (POST /api-eligibility, no product_id) about every number whose
                                        DataSika order is held for MTN verification, and release each number that
                                        DataSika says can be ordered now (can_order_now) to the DataSika sender.
-                                       Runs every 30 minutes (cron 'datasika-number-sweep', internal secret) and from the
+                                       Runs every 15 minutes (cron 'datasika-number-sweep', internal secret) and from the
                                        admin page's "Check all with DataSika" button (signed-in admin, two-step).
    { action: "check", phones: [...] }  the same for the given numbers only (admin, up to 100).
 

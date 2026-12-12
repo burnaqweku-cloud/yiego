@@ -38,3 +38,15 @@ are set and asks DBH for an order held under our reference). Admin → Orders �
 purchase for the order, a new purchase is refused until that supplier is on record — in the timeline or a logged status
 check — as having refunded / rejected / cancelled it. "failed" is not enough (Emma and DBH re-run failed orders).
 Refusals are written as `supplier.fulfillment_blocked` with reason `earlier_attempt_open` or `send_in_progress`.
+
+## Safety rules (12 Dec 2026)
+
+- `phase1.datasika_release_number` (database function, live) only releases a DataSika order that is paid, processing,
+  on hold for verification, has no supplier reference, is not under a send/refund lock, has no supplier-accepted purchase
+  without a recorded supplier refund (`supplier.refund_confirmed` or `supplier.fallback` after it), and has been released
+  fewer than 3 times in the last 24 hours. Rows are locked with `SKIP LOCKED`.
+- Every send still goes through `sendGuard` (send lock + no second purchase while an earlier accepted one may be alive)
+  and reuses the DataSika Idempotency-Key after a no-answer.
+- `refund-order` locks a verification-hold order only while it is still held and unsent, so an order the number check
+  just sent cannot also be refunded.
+- A DataSika refusal (`number_not_verified`, `number_check_unavailable`) is logged as `call_status error` and costs nothing.

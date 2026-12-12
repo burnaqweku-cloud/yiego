@@ -126,10 +126,14 @@ Deno.serve(async (req) => {
 
     // One actor at a time: the same lock every supplier send takes.
     const lockNow = new Date();
-    const { data: locked } = await supabase.from("orders").update({ send_lock_until: new Date(lockNow.getTime() + REFUND_LOCK_MS).toISOString() })
+    let lockQuery = supabase.from("orders").update({ send_lock_until: new Date(lockNow.getTime() + REFUND_LOCK_MS).toISOString() })
       .eq("id", order.id).eq("status", order.status).eq("payment_status", "succeeded")
-      .or(`send_lock_until.is.null,send_lock_until.lt.${lockNow.toISOString()}`).select("id");
-    if (!locked?.length) return jsonResponse({ error: "Order is busy (supplier send or another refund). Try again shortly." }, { status: 409 });
+      .or(`send_lock_until.is.null,send_lock_until.lt.${lockNow.toISOString()}`);
+    // 12 Dec 2026: a held order stays "processing" while the automatic DataSika number check releases and sends it, so the
+    // status alone cannot show that it moved. Lock it only while it is still held and nothing has been bought for it.
+    if (verificationHold) lockQuery = lockQuery.eq("admin_resolution_status", "awaiting_verification").is("supplier_order_reference", null).is("supplier_purchase_id", null);
+    const { data: locked } = await lockQuery.select("id");
+    if (!locked?.length) return jsonResponse({ error: verificationHold ? "This order just changed: its number may have been approved and the order sent. Refresh the order before refunding. No money moved." : "Order is busy (supplier send or another refund). Try again shortly." }, { status: 409 });
     const release = () => supabase.from("orders").update({ send_lock_until: null }).eq("id", order.id);
     let refundedAmount = Number(order.amount);
     let retainedFee = 0;
