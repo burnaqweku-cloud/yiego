@@ -52,3 +52,4 @@ Refusals are written as `supplier.fulfillment_blocked` with reason `earlier_atte
 - `refund-order` locks a verification-hold order only while it is still held and unsent, so an order the number check
   just sent cannot also be refunded.
 - A DataSika refusal (`number_not_verified`, `number_check_unavailable`) is logged as `call_status error` and costs nothing.
+- DataSika delivery tracking runs every 2 minutes: up to 4 re-sends and then status asks up to 25 calls a run, least recently asked first (phase1.datasika_poll_queue), because of Supabase's 30-calls-per-run limit.
