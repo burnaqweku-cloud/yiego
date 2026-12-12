@@ -191,3 +191,10 @@
 
 ## Filter by a single day — 4 December
 - [x] "Pick a day" added beside the existing start/end filter on the Orders card, the Orders drill-down list, promotion performance and SMS messages. One day is written as the same from/to pair with both ends equal, so every query and drill-down link is unchanged; the list keeps an explicit one-day/range choice in the address so a picked range doesn't snap back. 476 tests pass.
+
+## DataSika MTN verification — 12 December
+- [x] Separate automatic DataSika checks from manual DBH selection/send; update customer checker for v2 and no-submit responses.
+- [x] All 559 tests pass; production build and all 35 prerendered pages pass. Public checker tested with simulated DataSika replies at desktop and phone widths; no submit UI, supplier messages, overflow, or page errors. No backend operations performed.
+- [ ] Signed-in admin browser check unavailable: no matching preview session. Admin actions and DBH-only selection/send exercised through component tests without live requests.
+- [ ] Migration-history copy blocked by repository safeguards; needs a supported repo-only import, never reapplication.
+- [ ] Requested AGENTS.md line blocked by its existing size limit; needs space freed by the owner without removing their rules.

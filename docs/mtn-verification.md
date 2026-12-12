@@ -1,7 +1,21 @@
-# MTN verification (admin-driven)
+# MTN verification
 
-Since 20 Oct 2026 nothing about verification-held orders runs on a schedule. The hourly `verify-mtn-numbers` job was
+Since 20 Oct 2026 DBH verification-held orders are admin-driven. The hourly `verify-mtn-numbers` job was
 unscheduled after automatic re-sends bought 123 orders twice from DataBundlesHub on 19 Oct (~GH₵1,050).
+
+## DataSika (automatic)
+
+DataSika-held orders are checked every 15 minutes by `datasika-numbers` (cron `datasika-number-sweep`), or from
+**Check all with DataSika now** / a row's **Check** button. It calls `POST /api-eligibility`, branches only on
+`can_order_now`, and treats `check_state: still_checking` as pending, not a final no. `phase1.datasika_release_number`
+releases only held orders DataSika never accepted back to its sender, writing `supplier.number_approved`.
+Signed `datasika-webhook` notifications release on `number.ready`; signature is hex HMAC-SHA256 of the raw body
+using the entire `DATASIKA_WEBHOOK_SECRET` (`whsec_…`). Answers live in `phase1.datasika_number_checks`; events are
+deduplicated in `phase1.datasika_webhook_events`.
+
+The public checker follows MTN's Delivered-by supplier through `phase1.mtn_checker_supplier()`: DataSika has no
+submit step (`submit: false`) and v2 callers receive `checking`; DBH keeps its existing flow. Only DBH orders may
+be selected or sent from the DBH panels. Backend work is already live; these repository copies must not be reapplied.
 
 Admin → MTN verification:
 - **Queue** – orders with `admin_resolution_status = awaiting_verification`. *Check all with DBH* calls

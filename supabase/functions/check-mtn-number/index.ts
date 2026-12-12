@@ -1,24 +1,39 @@
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import * as hub from "../_shared/databundleshub.ts";
+import { checkEligibility, eachLimited, saveEligibility } from "../_shared/datasikaNumbers.ts";
 
 /* Public MTN number check and "submit for verification".
-   { action: "check", numbers: [...] }  -> status per number (DBH beneficiary list; 10-minute memory)
+   { action: "check", numbers: [...] }  -> status per number (10-minute memory)
    { action: "submit", number }         -> re-checks, then makes the one DBH purchase attempt that puts an
                                            unapproved number on MTN's list. Nothing is charged. Once per number per day.
    No login. 13 Nov 2026, because the submit step is a real purchase request to the supplier:
    - it is only made when the supplier itself has just answered "not approved". If the supplier could not be
      reached, nothing is attempted (an approved number must never be sent a real bundle by mistake);
    - each visitor may submit a limited number of new numbers a day (phase1.number_submit_allow: 100 per visitor,
-     1,000 overall). Admins are not limited. The saved answers are only refreshed for numbers inside that allowance. */
+     1,000 overall). Admins are not limited. The saved answers are only refreshed for numbers inside that allowance.
+
+   12 Dec 2026 (owner: "if DBH is active for MTN orders, the MTN checker should be for DBH; if DataSika is active, the
+   one for DataSika"): the checker asks MTN's "Delivered by" supplier (phase1.mtn_checker_supplier()).
+   - databundleshub (or anything but datasika): everything above, unchanged.
+   - datasika: DataSika's number check (POST /api-eligibility, no product_id; answers kept in
+     phase1.datasika_number_checks, final answers for 10 minutes, "still checking" for 1 minute). approved = DataSika
+     says the order would go through now (can_order_now). A number still being checked is "checking" for callers that
+     send v: 2 (the site), "unapproved" for older callers (the chat helpers). DataSika's check never captures a number,
+     and only a real order can, so there is no submit step: check answers carry submit: false, and "submit" only
+     reports the number's state (already_approved / checking / verify_on_order, or already_submitted for older callers;
+     try_later when DataSika could not be asked). Nothing is bought or recorded as submitted. */
 
 const MTN = ["024", "025", "053", "054", "055", "059"];
 const MAIN_HOSTS = ["datayego.com", "www.datayego.com", "yiego.shop", "www.yiego.shop", "localhost", "127.0.0.1"];
 const normalize = (v: string) => { const d = String(v ?? "").replace(/\D/g, ""); return d.startsWith("233") ? `0${d.slice(3)}` : d; };
 const isMtn = (n: string) => n.length === 10 && n.startsWith("0") && MTN.includes(n.slice(0, 3));
-type Status = "approved" | "not_approved" | "unapproved" | "blocked" | "not_enforced";
+type Status = "approved" | "not_approved" | "unapproved" | "blocked" | "not_enforced" | "checking";
 /** failed = the supplier did not answer, so the status shown is only a placeholder. Never sent to the browser. */
 interface Result { msisdn: string; status: Status | "invalid" | "not_mtn"; message: string | null; failed?: boolean }
+const NO_ANSWER = "Could not reach the supplier. Try again in a moment.";
+const DS_ASK_TIMEOUT_MS = 20_000;
+const DS_BUDGET_MS = 45_000;
 
 async function sha256Hex(value: string) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)); return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join(""); }
 function clientIp(req: Request) { return req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown"; }
@@ -31,6 +46,9 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const supabase = createSupabaseAdmin();
     const action = String(body.action ?? "check");
+    const v2 = body.v === 2;
+    const { data: mtnSupplier } = await supabase.rpc("mtn_checker_supplier");
+    const viaDataSika = mtnSupplier === "datasika";
 
     const fetchStatuses = async (numbers: string[]): Promise<Map<string, Result>> => {
       const out = new Map<string, Result>();
@@ -46,7 +64,7 @@ Deno.serve(async (req) => {
         let r: Awaited<ReturnType<typeof hub.checkBeneficiaries>> | null = null;
         try { r = await hub.checkBeneficiaries(chunk); } catch { /* no answer: handled below */ }
         const rows = Array.isArray(r?.payload?.data) ? r!.payload!.data as Array<{ msisdn?: string; status?: string; message?: string | null }> : [];
-        if (!r?.ok) { for (const n of chunk) out.set(n, { msisdn: n, status: "not_approved", message: "Could not reach the supplier. Try again in a moment.", failed: true }); continue; }
+        if (!r?.ok) { for (const n of chunk) out.set(n, { msisdn: n, status: "not_approved", message: NO_ANSWER, failed: true }); continue; }
         const now = new Date().toISOString();
         for (const n of chunk) {
           const row = rows.find((x) => normalize(String(x.msisdn ?? "")) === n);
@@ -55,6 +73,38 @@ Deno.serve(async (req) => {
           await supabase.from("beneficiary_checks").upsert({ msisdn: n, status, message: row?.message ?? null, checked_at: now });
         }
       }
+      return out;
+    };
+
+    /* DataSika: branch only on can_order_now; "still checking" is not a final no. */
+    const fromDataSika = (n: string, status: string, canOrderNow: boolean | null, checkState: string | null, message: string | null): Result =>
+      canOrderNow ? { msisdn: n, status: "approved", message: null }
+      : checkState === "still_checking" ? { msisdn: n, status: v2 ? "checking" : "unapproved", message }
+      : status === "unable_to_verify" ? { msisdn: n, status: "not_approved", message: NO_ANSWER, failed: true }
+      : status === "invalid_number" ? { msisdn: n, status: "invalid", message: null }
+      : { msisdn: n, status: "not_approved", message };
+    const dataSikaStatuses = async (numbers: string[]): Promise<Map<string, Result>> => {
+      const out = new Map<string, Result>();
+      const toAsk: string[] = [];
+      const { data: cached } = numbers.length
+        ? await supabase.from("datasika_number_checks").select("msisdn, status, can_order_now, check_state, message, checked_at").in("msisdn", numbers)
+        : { data: [] };
+      const now = Date.now();
+      for (const n of numbers) {
+        const c = (cached ?? []).find((x: { msisdn: string }) => x.msisdn === n) as { status: string; can_order_now: boolean | null; check_state: string | null; message: string | null; checked_at: string } | undefined;
+        const age = c ? now - new Date(c.checked_at).getTime() : Infinity;
+        if (c && age < (c.check_state === "still_checking" ? 60_000 : 10 * 60_000)) out.set(n, fromDataSika(n, c.status, c.can_order_now, c.check_state, c.message));
+        else toAsk.push(n);
+      }
+      const started = Date.now();
+      await eachLimited(toAsk, 10, async (n) => {
+        if (Date.now() - started > DS_BUDGET_MS) { out.set(n, { msisdn: n, status: "not_approved", message: NO_ANSWER, failed: true }); return; }
+        const e = await checkEligibility(n, DS_ASK_TIMEOUT_MS);
+        if (e.ok && e.enforced === false) { out.set(n, { msisdn: n, status: "not_enforced", message: null }); return; }
+        if (!e.ok) { out.set(n, { msisdn: n, status: "not_approved", message: NO_ANSWER, failed: true }); return; }
+        await saveEligibility(supabase, n, e, "checker");
+        out.set(n, fromDataSika(n, e.status, e.canOrderNow, e.checkState, e.message));
+      });
       return out;
     };
 
@@ -67,13 +117,13 @@ Deno.serve(async (req) => {
         else if (!isMtn(n)) results.push({ msisdn: n, status: "not_mtn", message: null });
         else valid.push(n);
       }
-      const statuses = await fetchStatuses(valid);
+      const statuses = viaDataSika ? await dataSikaStatuses(valid) : await fetchStatuses(valid);
       for (const n of valid) results.push(statuses.get(n)!);
       const { data: delivered } = valid.length ? await supabase.from("orders").select("recipient_phone_normalized").in("recipient_phone_normalized", valid).eq("status", "delivered").limit(valid.length) : { data: [] };
       const known = new Set((delivered ?? []).map((o: { recipient_phone_normalized: string }) => o.recipient_phone_normalized));
       for (const r of results) if (known.has(r.msisdn) && r.status !== "blocked") { r.status = "approved"; r.message = null; }
       const { data: submitted } = valid.length ? await supabase.from("submitted_numbers").select("msisdn, status, submitted_at").in("msisdn", valid) : { data: [] };
-      return jsonResponse({ results: results.map((r) => ({ msisdn: r.msisdn, status: r.status, message: r.message, submitted: (submitted ?? []).find((s: { msisdn: string }) => s.msisdn === r.msisdn)?.submitted_at ?? null })) });
+      return jsonResponse({ submit: !viaDataSika, results: results.map((r) => ({ msisdn: r.msisdn, status: r.status, message: r.message, submitted: (submitted ?? []).find((s: { msisdn: string }) => s.msisdn === r.msisdn)?.submitted_at ?? null })) });
     }
 
     if (action === "submit") {
@@ -81,6 +131,20 @@ Deno.serve(async (req) => {
       const source = ["shop", "checker", "checker_bulk", "checkout"].includes(String(body.source)) ? String(body.source) : "shop";
       const numbers = [...new Set(raw.slice(0, 100).map((v) => normalize(String(v))))].filter(isMtn);
       if (numbers.length === 0) return jsonResponse({ error: "No valid MTN numbers" }, { status: 400 });
+
+      if (viaDataSika) {
+        // DataSika verifies a number when it is ordered; there is nothing to submit. Report where each number stands.
+        const st = await dataSikaStatuses(numbers);
+        const outcomes = numbers.map((n) => {
+          const r = st.get(n);
+          if (!r || r.failed) return { msisdn: n, outcome: "try_later" };
+          if (r.status === "approved" || r.status === "not_enforced") return { msisdn: n, outcome: "already_approved" };
+          if (r.status === "checking" || r.status === "unapproved") return { msisdn: n, outcome: v2 ? "checking" : "already_submitted", message: r.message };
+          return { msisdn: n, outcome: v2 ? "verify_on_order" : "already_submitted", message: r.message };
+        });
+        return jsonResponse({ outcomes });
+      }
+
       // Which store the number came from (17 Nov 2026), so a later text can carry that store's address and never ours.
       // The page says (body.store: a store page or an agent's dashboard); it must be a real store. The site it was
       // sent from is kept too, and names the store when the page did not (a store's own address).

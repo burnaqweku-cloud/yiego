@@ -17,7 +17,7 @@ import { useProfile } from "@/store/profile";
 import { useAuth } from "@/store/auth-context";
 import { friendPrices as loadFriendPrices, recordDevice } from "@/lib/referrals";
 import { networkForNumber, NUMBER_NETWORK_LABEL } from "@/lib/numberNetwork";
-import { checkNumbers, isMtn, STATUS_COPY, type CheckResult } from "@/lib/mtnCheck";
+import { checkNumbersFull, isMtn, STATUS_COPY, type CheckResult } from "@/lib/mtnCheck";
 import { Check, Clock } from "lucide-react";
 import { formatGHS } from "@/lib/format";
 import { paystackFee } from "@/lib/fees";
@@ -223,7 +223,7 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
     setMtnCheck(null);
     if (!(network?.id === "mtn" && phoneValid && isMtn(digits))) return;
     let live = true;
-    const t = setTimeout(() => { checkNumbers([digits]).then((rs) => { if (live) setMtnCheck(rs[0] ?? null); }).catch(() => { /* quiet: the check is advisory */ }); }, 350);
+    const t = setTimeout(() => { checkNumbersFull([digits]).then(({ results }) => { if (live) setMtnCheck(results[0] ?? null); }).catch(() => { /* quiet: the check is advisory */ }); }, 350);
     return () => { live = false; clearTimeout(t); };
   }, [digits, phoneValid, network?.id]);
   // Ported SIMs keep their old prefix (an 024 number can be on AirtelTigo). When the prefix points to a

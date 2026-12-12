@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
-import { checkNumbers, isMtn, isValidGh, normalizeGh, STATUS_COPY, SUBMIT_COPY, submitLanded, submitNumbers, type CheckResult } from "@/lib/mtnCheck";
+import { checkNumbersFull, isMtn, isValidGh, normalizeGh, STATUS_COPY, SUBMIT_COPY, submitLanded, submitNumbers, type CheckResult } from "@/lib/mtnCheck";
 
 /* One field. Checks itself as soon as a full number is typed; colours the field;
    offers "Submit for verification" on numbers MTN hasn't approved yet. */
@@ -11,18 +11,21 @@ export default function MtnCheckField({ source, placeholder = "Enter MTN number"
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitNote, setSubmitNote] = useState<string | null>(null);
+  const [allowsSubmit, setAllowsSubmit] = useState(false);
   const seq = useRef(0);
 
   useEffect(() => {
     const n = normalizeGh(value);
+    const mine = ++seq.current;
+    setAllowsSubmit(false);
+    setChecking(false);
     setSubmitNote(null);
     if (n.length < 10) { setResult(null); onResult?.(null); return; }
-    const mine = ++seq.current;
     if (!isValidGh(n)) { const r: CheckResult = { msisdn: n, status: "invalid", message: null, submitted: null }; setResult(r); onResult?.(r); return; }
     if (!isMtn(n)) { const r: CheckResult = { msisdn: n, status: "not_mtn", message: null, submitted: null }; setResult(r); onResult?.(r); return; }
     setChecking(true);
     const t = setTimeout(() => {
-      checkNumbers([n]).then((rs) => { if (mine !== seq.current) return; const r = rs[0] ?? null; setResult(r); onResult?.(r); })
+      checkNumbersFull([n]).then(({ results, canSubmit }) => { if (mine !== seq.current) return; const r = results[0] ?? null; setAllowsSubmit(canSubmit); setResult(r); onResult?.(r); })
         .catch(() => { if (mine === seq.current) toast.error("Couldn't check that number right now."); })
         .finally(() => { if (mine === seq.current) setChecking(false); });
     }, 350);
@@ -31,9 +34,9 @@ export default function MtnCheckField({ source, placeholder = "Enter MTN number"
   }, [value]);
 
   const submit = async () => {
-    if (!result) return;
+    if (!result || !allowsSubmit) return;
     setSubmitting(true);
-    try { const [o] = await submitNumbers([result.msisdn], source === "shop" ? "shop" : "checker"); setSubmitNote(SUBMIT_COPY[o.outcome]); if (o.outcome === "already_approved") setResult({ ...result, status: "approved" }); else if (submitLanded(o.outcome)) setResult({ ...result, status: "unapproved", submitted: new Date().toISOString() }); }
+    try { const [o] = await submitNumbers([result.msisdn], source === "shop" ? "shop" : "checker"); setSubmitNote(SUBMIT_COPY[o.outcome]); if (o.outcome === "checking" || o.outcome === "verify_on_order") setAllowsSubmit(false); if (o.outcome === "checking") setResult({ ...result, status: "checking" }); else if (o.outcome === "already_approved") setResult({ ...result, status: "approved" }); else if (submitLanded(o.outcome)) setResult({ ...result, status: "unapproved", submitted: new Date().toISOString() }); }
     catch { toast.error("Couldn't submit right now. Please try again."); }
     finally { setSubmitting(false); }
   };
@@ -43,7 +46,7 @@ export default function MtnCheckField({ source, placeholder = "Enter MTN number"
   const border = tone === "ok" ? "border-primary-glow/60 ring-1 ring-primary-glow/30" : tone === "wait" ? "border-amber/60 ring-1 ring-amber/30" : tone === "bad" ? "border-danger/60 ring-1 ring-danger/30" : "";
   const Icon = tone === "ok" ? Check : tone === "wait" ? Clock : tone === "bad" ? X : null;
   const color = tone === "ok" ? "text-primary-glow" : tone === "wait" ? "text-amber" : "text-danger";
-  const canSubmit = result?.status === "not_approved";
+  const canSubmit = allowsSubmit && result?.status === "not_approved";
 
   return (
     <div className="min-w-0">
@@ -56,7 +59,7 @@ export default function MtnCheckField({ source, placeholder = "Enter MTN number"
           <p className={`font-semibold ${color}`}>{copy.title}</p>
           <p className="text-muted-foreground">{submitNote ?? copy.text}</p>
           {canSubmit && !submitNote && <button type="button" disabled={submitting} onClick={() => void submit()} className="mt-1.5 text-[12.5px] font-semibold text-primary-glow disabled:opacity-60">{submitting ? "Submitting…" : "Submit this number for MTN verification →"}</button>}
-          {result?.status === "unapproved" && result.submitted && !submitNote && <p className="mt-1 text-[11.5px] text-faint-foreground">Submitted {new Date(result.submitted).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. We re-check with MTN every hour.</p>}
+          {allowsSubmit && result?.status === "unapproved" && result.submitted && !submitNote && <p className="mt-1 text-[11.5px] text-faint-foreground">Submitted {new Date(result.submitted).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. We re-check with MTN every hour.</p>}
         </div>
       )}
     </div>

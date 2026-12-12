@@ -110,3 +110,9 @@ verify_jwt = false
 # DY Services checkout: guests can pay without signing in; the scheduled run uses its own secret.
 [functions.service-pay]
 verify_jwt = false
+
+[functions.datasika-webhook]
+verify_jwt = false
+
+[functions.datasika-numbers]
+verify_jwt = false
