@@ -5,6 +5,7 @@ import { formatGHS } from "@/lib/format";
 import { fmt, p1, useAgent } from "@/components/agent/AgentShell";
 import PayoutNumber, { payoutNetwork } from "@/components/agent/PayoutNumber";
 import { NUMBER_NETWORK_LABEL } from "@/lib/numberNetwork";
+import { agentPayoutLabel, canCancelPayout, cancelPayoutError } from "@/lib/payoutStatus";
 
 export default function AgentEarnings() {
   const { agent, orders, payouts, plan, reload } = useAgent();
@@ -22,6 +23,14 @@ export default function AgentEarnings() {
     if (error) { const m = String(error.message); toast.error(m.includes("momo_number_missing") ? "Add your MoMo number first (just above)." : m.includes("momo_network_missing") ? "Select your MoMo number network first (just above)." : m.startsWith("below_minimum") ? `Minimum is ${formatGHS(Number(m.split(":")[1]))}` : m.includes("insufficient") ? "Not enough earnings." : m.includes("already_pending") ? "You already have a withdrawal waiting." : m); return; }
     toast.success(`Requested. You'll receive ${formatGHS(Number((data as { net: number }).net))}.`); setAmount(""); void reload();
   };
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const cancel = async (p: { id: string; amount: number }) => {
+    const sum = formatGHS(Number(p.amount));
+    if (!window.confirm(`Cancel this withdrawal of ${sum}? The money goes back to your available earnings.`)) return;
+    setCancelling(p.id); const { error } = await p1().rpc("agent_cancel_payout", { p_payout_id: p.id }); setCancelling(null);
+    if (error) { toast.error(cancelPayoutError(String(error.message))); void reload(); return; }
+    toast.success(`Withdrawal cancelled. ${sum} is back in your earnings.`); void reload();
+  };
   return (
     <div className="space-y-3">
       <h1 className="font-display text-[22px] font-semibold text-foreground">Earnings</h1>
@@ -38,10 +47,11 @@ export default function AgentEarnings() {
           <div className="mt-3 flex gap-2"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" className="onyx-field flex-1" /><button type="button" onClick={() => void request()} disabled={busy || !agent.momo_number} className="onyx-btn-primary px-4 py-2 text-[13px] disabled:opacity-50">Withdraw</button></div>
         )}
         {!askNetwork && Number(amount) > 0 && plan && <p className="mt-2 text-[12px] text-faint-foreground">{fee(Number(amount)) > 0 ? <>Fee {formatGHS(fee(Number(amount)))} · you receive </> : "You receive "}<b className="text-foreground">{formatGHS(Number(amount) - fee(Number(amount)))}</b></p>}
+        <p className="mt-2 text-[12px] text-faint-foreground">Changed your mind? You can cancel a withdrawal while it says waiting.</p>
       </div>
       <div className="onyx-panel rounded-2xl p-3">
         <p className="px-1 text-[13px] font-semibold text-foreground">Withdrawals</p>
-        <ul className="mt-1 divide-y divide-white/[0.06]">{payouts.length === 0 && <li className="py-6 text-center text-[13px] text-muted-foreground">No withdrawals yet.</li>}{payouts.map((p) => <li key={p.id} className="flex items-center justify-between py-2.5"><div><p className="text-[13px] text-foreground">{formatGHS(Number(p.amount))} <span className="text-faint-foreground">− fee {formatGHS(Number(p.fee))}</span></p><p className="text-[11px] text-faint-foreground">{fmt(p.created_at)}{p.note ? ` · ${p.note}` : ""}</p></div><span className={`text-[12px] font-semibold ${p.status === "paid" ? "text-primary-glow" : p.status === "rejected" ? "text-danger" : "text-amber"}`}>{p.status === "paid" ? `paid ${formatGHS(Number(p.net))}` : p.status === "requested" ? "waiting" : p.status}</span></li>)}</ul>
+        <ul className="mt-1 divide-y divide-white/[0.06]">{payouts.length === 0 && <li className="py-6 text-center text-[13px] text-muted-foreground">No withdrawals yet.</li>}{payouts.map((p) => <li key={p.id} className="flex items-center justify-between py-2.5"><div><p className="text-[13px] text-foreground">{formatGHS(Number(p.amount))} <span className="text-faint-foreground">− fee {formatGHS(Number(p.fee))}</span></p><p className="text-[11px] text-faint-foreground">{fmt(p.created_at)}{p.note ? ` · ${p.note}` : ""}</p></div><div className="flex shrink-0 flex-col items-end gap-0.5 pl-3"><span className={`text-[12px] font-semibold ${p.status === "paid" ? "text-primary-glow" : p.status === "rejected" ? "text-danger" : p.status === "cancelled" ? "text-muted-foreground" : "text-amber"}`}>{p.status === "paid" ? `paid ${formatGHS(Number(p.net))}` : agentPayoutLabel(p.status)}</span>{canCancelPayout(p.status) && <button type="button" onClick={() => void cancel(p)} disabled={cancelling !== null} className="text-[12px] font-semibold text-muted-foreground underline underline-offset-2 disabled:opacity-50">{cancelling === p.id ? "Cancelling…" : "Cancel"}</button>}</div></li>)}</ul>
       </div>
     </div>
   );

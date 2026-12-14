@@ -24,6 +24,9 @@ describe("maintenance rules", () => {
     expect(maintenanceBlocksRequest("/rest/v1/orders?select=*", "GET")).toBe(false);
     expect(maintenanceBlocksRequest("/rest/v1/rpc/my_agent_access", "POST")).toBe(false);
   });
+  it("lets an agent cancel a waiting withdrawal: it only returns their own money", () => {
+    expect(maintenanceBlocksRequest("/rest/v1/rpc/agent_cancel_payout", "POST")).toBe(false);
+  });
   it("blocks withdrawals and account/business modifications", () => {
     for (const rpc of ["agent_request_payout", "agent_update_store", "agent_set_price", "order_fix_recipient"]) expect(maintenanceBlocksRequest(`/rest/v1/rpc/${rpc}`, "POST")).toBe(true);
     expect(maintenanceBlocksRequest("/rest/v1/profiles", "PATCH")).toBe(true);

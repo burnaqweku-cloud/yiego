@@ -1,0 +1,10 @@
+-- 14 Dec 2026. ALREADY LIVE on the external Supabase project (applied directly); this file is the record. Do not run it.
+-- (1) Finance page accuracy: DataSika returns the wallet balance after each charge as new_balance in every accepted
+-- purchase reply. It is now recorded like other suppliers' remainingBalance (finance_note_supplier_balance; an older reply
+-- never overwrites a newer reading), so the page no longer waits up to 10 minutes for the balance poll.
+-- In phase1.supplier_api_logs_balance_trigger() the balance is read as:
+--   v_raw := coalesce(new.response_payload->'data'->>'remainingBalance', new.response_payload->'data'->>'remaining_balance', new.response_payload->>'new_balance');
+-- (2) 12 Dec 2026: phase1.datasika_poll_queue(p_limit) checks first the orders DataSika sent an order.* webhook event about
+-- since their last check (order by exists(datasika_webhook_events ... received_at > last_poll) desc, last_poll asc nulls first).
+-- Cron (DB only): datasika-number-sweep */3, sync-datasika-order-status */2, nightly-log-cleanup 13 1 * * *,
+-- supplier-checker-switch */10.

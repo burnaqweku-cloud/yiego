@@ -18,6 +18,7 @@ import { readAll } from "@/lib/readAll";
 /* Agents — applications to review, active agents, promos and the launch switch.
    Nothing here is visible to customers until the switch is on. */
 
+import { adminPayoutLabel, agentCancelledNotice, type PayoutStatus } from "@/lib/payoutStatus";
 interface Application { id: string; user_id: string; full_name: string; phone: string; whatsapp: string | null; town: string | null; pitch: string | null; status: "pending" | "approved" | "declined"; decline_reason: string | null; created_at: string; reviewed_at: string | null }
 interface Agent { id: string; user_id: string; slug: string; store_name: string; status: string; paid_until: string | null; earnings_balance: number; created_at: string; parent_agent_id: string | null; network_on: boolean | null }
 interface AgentStats { orders: number; sales: number; salesCount: number; own: number; ownCount: number; earned: number }
@@ -28,7 +29,7 @@ const TAB_PATH: Record<Tab, string> = { overview: "/admin/agents", applications:
 const TAB_TITLE: Record<Tab, string> = { overview: "Agents", applications: "Applications", agents: "All agents", subscriptions: "Subscriptions", payouts: "Payments", promos: "Plan & promos", launch: "Launch" };
 interface Grant { id: string; agent_id: string; months: number; from_date: string; until_date: string; note: string | null; created_at: string }
 interface SubPayment { provider_reference: string; amount: number; status: string; verified_at: string | null; created_at: string; user_id: string | null; metadata: { agent_id?: string; percent_off?: number } | null }
-interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: string; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null }
+interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: PayoutStatus; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => adminDatabase() as unknown as { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> };
 
@@ -143,7 +144,13 @@ export default function AdminAgents() {
       if (src.error) return toast.error(src.error.message.replace(/_/g, " "));
     }
     const { data, error } = await supabase.functions.invoke<{ error?: string }>("agent-admin", { body: { action: "settle_payout", payoutId: p.id, settle: action, reference: reference ?? null, note: note ?? null } });
-    const err = data?.error ?? error?.message; if (err) return toast.error(err.replace(/_/g, " "));
+    const err = data?.error ?? error?.message;
+    if (err) {
+      // The agent cancelled it first: say so in the server's own words and show the list as it now is.
+      const gone = agentCancelledNotice(err);
+      if (gone) { toast.error(gone); setPaying(null); setRejecting(null); void load(); return; }
+      return toast.error(err.replace(/_/g, " "));
+    }
     toast.success(action === "paid" ? "Marked paid, booked, and the agent has been emailed." : action === "reject" ? "Rejected; earnings returned and the agent emailed." : "Approved."); setPaying(null); setPayRef(""); setPayFrom("bank"); setPayCharge(""); setRejecting(null); setRejectNote(""); void load();
   };
   const agentOf = (id: string) => agents.find((g) => g.id === id);
@@ -289,7 +296,7 @@ export default function AdminAgents() {
                 <div className="cursor-pointer" onClick={() => g && navigate(`/admin/agents/${g.id}`)}>
                   <div className="flex items-start justify-between gap-2">
                     <p className="min-w-0 text-[13px] font-semibold leading-snug text-foreground">{g?.store_name ?? "—"}</p>
-                    <Pill tone={p.status === "paid" ? "good" : p.status === "rejected" ? "muted" : "warn"}>{p.status === "requested" ? "waiting" : p.status}</Pill>
+                    <Pill tone={p.status === "paid" ? "good" : p.status === "rejected" || p.status === "cancelled" ? "muted" : "warn"}>{adminPayoutLabel(p.status)}</Pill>
                   </div>
                   <p className="mt-0.5 break-words text-[11px] leading-snug text-faint-foreground">{emails.get(g?.user_id ?? "") ?? "—"}</p>
                   <p className="text-[11px] leading-snug text-faint-foreground">Requested {formatAdminDate(p.created_at)}{p.paid_at ? ` · paid ${formatAdminDate(p.paid_at)}` : ""}{p.paid_reference ? ` · ref ${p.paid_reference}` : ""}</p>
@@ -299,14 +306,15 @@ export default function AdminAgents() {
                     <div className="min-w-0"><p className="text-[10.5px] text-faint-foreground">Fee</p><p className="truncate text-[12.5px] font-semibold tabular-nums text-foreground">{formatGHS(Number(p.fee))}</p></div>
                     <div className="min-w-0"><p className="text-[10.5px] text-faint-foreground">Send</p><p className="truncate text-[12.5px] font-semibold tabular-nums text-primary-glow">{formatGHS(Number(p.net))}</p></div>
                   </div>
-                  {(() => { const before = lastPaidTo(p); return before && before !== p.momo_number && p.status !== "paid" && p.status !== "rejected"
+                  {(() => { const before = lastPaidTo(p); return before && before !== p.momo_number && p.status !== "paid" && p.status !== "rejected" && p.status !== "cancelled"
                     ? <p className="mt-2 rounded-lg bg-amber/10 px-2.5 py-1.5 text-[11.5px] font-semibold text-amber">New number: last paid to {before}. Check the name on the MoMo before sending.</p> : null; })()}
                   <div className="mt-2 flex items-baseline justify-between gap-3 text-[12px]">
                     <span className="shrink-0 text-faint-foreground">To MoMo</span>
                     <span className="min-w-0 truncate text-right"><span className="font-semibold tabular-nums text-foreground">{p.momo_number}</span>{p.momo_network === "mtn" || p.momo_network === "telecel" || p.momo_network === "at" ? <span className="font-semibold text-primary-glow"> · {NUMBER_NETWORK_LABEL[p.momo_network]}</span> : <span className="text-amber"> · network not given</span>}{p.momo_name ? <span className="text-faint-foreground"> · {p.momo_name}</span> : null}</span>
                   </div>
                 </div>
-                {(p.status === "requested" || p.status === "approved") && <div className="mt-3 flex gap-2"><Button size="sm" className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button><Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>}
+                {(p.status === "requested" || p.status === "approved") && <><div className="mt-3 flex gap-2">{p.status === "requested" && <Button size="sm" variant="quiet" onClick={() => void settle(p, "approve")}>Approve</Button>}<Button size="sm" className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button><Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>
+                  {p.status === "requested" && <p className="mt-1.5 text-[11.5px] text-faint-foreground">Tip: tap Approve before you send the MoMo. After that the agent can't cancel.</p>}</>}
               </li>); })}
           </Rows>
         </Panel>

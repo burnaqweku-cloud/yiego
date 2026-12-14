@@ -36,6 +36,9 @@ export function maintenanceTransition(before: MaintenanceSettings, after: Mainte
 const READ_FUNCTIONS = new Set(["track-order", "reconcile-guest-order", "verify-wallet-deposit", "supplier-delivery-status"]);
 const READ_RPCS = new Set(["admin_gate", "is_active_admin", "public_bootstrap", "track_by_phone", "delivery_speed_by_network", "public_latest_delivery", "public_mtn_maintenance_enabled", "record_device", "log_client_error", "mark_announcement_read", "promotion_track", "store_visit", "store_popup_hit", "store_by_host", "store_canonical_host", "store_redirects_to_main", "store_network_offer", "store_popups_for", "store_announcements_for", "store_chat_read", "store_my_conversations", "store_customer_impact", "agent_store", "agent_plan_quote", "agent_slug_check", "agent_analytics", "agent_customers", "agent_inbox", "agent_inbox_unread", "agent_conversation", "network_tier_status", "network_applications", "network_inbox", "campaign_public", "campaign_current", "order_fee_pending"]);
 
+/** Never blocked: they only give the caller's own money back (an agent cancelling a withdrawal that is still waiting). */
+const RETURN_OWN_MONEY_RPCS = new Set(["agent_cancel_payout"]);
+
 /** Navigation/auth and previously paid transaction reconciliation are not new purchases. */
 export function maintenanceBlocksRequest(url: string, method: string, body?: unknown): boolean {
   const path = new URL(url, "https://local.invalid").pathname;
@@ -53,7 +56,7 @@ export function maintenanceBlocksRequest(url: string, method: string, body?: unk
     return true;
   }
   const rpc = path.match(/\/rest\/v1\/rpc\/([^/]+)/)?.[1];
-  if (rpc) return !(READ_RPCS.has(rpc) || ["my_agent_access", "my_profile", "my_wallet", "my_orders", "my_notifications"].includes(rpc));
+  if (rpc) return !(READ_RPCS.has(rpc) || ["my_agent_access", "my_profile", "my_wallet", "my_orders", "my_notifications"].includes(rpc) || RETURN_OWN_MONEY_RPCS.has(rpc));
   if (path.includes("/rest/v1/") || path.includes("/storage/v1/")) return true;
   return false;
 }
