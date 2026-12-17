@@ -40,7 +40,7 @@ export default function AgentEarnings() {
       <PayoutNumber />
       <div className="onyx-panel rounded-2xl p-4">
         <p className="text-[13.5px] font-semibold text-foreground">Withdraw to MoMo</p>
-        <p className="mt-0.5 text-[12px] text-muted-foreground">Minimum {formatGHS(plan?.payout_minimum ?? 20)} · {plan && (plan.payout_fee_rate > 0 || plan.payout_fee_minimum > 0) ? <>fee {(plan.payout_fee_rate * 100).toFixed(0)}% (at least {formatGHS(plan.payout_fee_minimum)})</> : "no withdrawal fee"} · to {agent.momo_number ? `${agent.momo_number}${network ? ` (${NUMBER_NETWORK_LABEL[network]})` : ""}` : "— add your MoMo number above"} · <Link to="/agent/help?a=withdrawing" className="text-primary-glow">How withdrawals work</Link></p>
+        <p className="mt-0.5 text-[12px] text-muted-foreground">Minimum {formatGHS(plan?.payout_minimum ?? 20)} · {plan && plan.payout_fee_rate > 0 ? <>fee {(plan.payout_fee_rate * 100).toFixed(0)}% (at least {formatGHS(plan.payout_fee_minimum)})</> : plan && plan.payout_fee_minimum > 0 ? <>{formatGHS(plan.payout_fee_minimum)} fee per withdrawal</> : "no withdrawal fee"} · to {agent.momo_number ? `${agent.momo_number}${network ? ` (${NUMBER_NETWORK_LABEL[network]})` : ""}` : "— add your MoMo number above"} · <Link to="/agent/help?a=withdrawing" className="text-primary-glow">How withdrawals work</Link></p>
         {askNetwork ? (
           <button type="button" onClick={goToNetwork} className="onyx-btn-primary mt-3 w-full px-4 py-2.5 text-[13.5px]">Select your MoMo number network</button>
         ) : (

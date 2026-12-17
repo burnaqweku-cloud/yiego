@@ -291,7 +291,7 @@ export default function AdminAgents() {
         <StatGrid cols={3}>
           <Stat loading={loading} label="Waiting to be paid" value={<Money value={payTotals.waiting} />} note={`${payoutsWaiting} request${payoutsWaiting === 1 ? "" : "s"} · send by MoMo, then mark paid`} tone={payoutsWaiting ? "warn" : "default"} />
           <Stat loading={loading} label="Paid out (all time)" value={<Money value={payTotals.paid} />} note={`${payouts.filter((p) => p.status === "paid").length} payments`} tone="good" />
-          <Stat loading={loading} label="Fees earned" value={<Money value={payTotals.fees} />} note="1% on each payout" tone="good" />
+          <Stat loading={loading} label="Fees earned" value={<Money value={payTotals.fees} />} note={plan && plan.payout_fee_rate > 0 ? `${Math.round(plan.payout_fee_rate * 100)}% on each payout` : plan && plan.payout_fee_minimum > 0 ? `${formatGHS(plan.payout_fee_minimum)} on each payout` : "no payout fee"} tone="good" />
         </StatGrid>
         <Segmented<"waiting" | "paid" | "rejected" | "all"> value={payFilter} onChange={setPayFilter} options={[{ value: "waiting", label: `Waiting (${payoutsWaiting})` }, { value: "paid", label: "Paid" }, { value: "rejected", label: "Rejected" }, { value: "all", label: "All" }]} />
         <Panel title="Payment requests" note="tap a request for the agent's details">

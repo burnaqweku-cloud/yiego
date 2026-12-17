@@ -153,7 +153,7 @@ export default function AdminFinance() {
           <Stat loading={loading} label="Top-up charges" value={<Money value={p?.topup_fees ?? 0} />} note="suppliers' charge on float" tone="muted" />
           <Stat loading={loading} label="Expenses" value={<Money value={p?.other_expenses ?? 0} />} note="subscriptions, registration, adverts" tone="bad" to="/admin/finance/expenses" />
           <Stat loading={loading} label="Agent subscriptions" value={<Money value={p?.agent_subscriptions ?? 0} />} note="monthly fees" tone="good" to="/admin/agents/subscriptions" />
-          <Stat loading={loading} label="Agent payout fees" value={<Money value={p?.agent_payout_fees ?? 0} />} note="1% on withdrawals" tone="good" to="/admin/agents/payouts" />
+          <Stat loading={loading} label="Agent payout fees" value={<Money value={p?.agent_payout_fees ?? 0} />} note="withdrawal fees" tone="good" to="/admin/agents/payouts" />
         </StatGrid>
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <Stat loading={loading} label="Net profit" value={<Money value={p?.net} tone={Number(p?.net) < 0 ? "bad" : "good"} />} note="everything in, everything out" tone={Number(p?.net) < 0 ? "bad" : "good"} />
