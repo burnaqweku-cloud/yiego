@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advertError, advertFigures, advertLink, placeLabel, splitUnnamed, type UnnamedLink, advertFunnel, pinnedFirst } from "./promoAdverts";
+import { advertError, advertFigures, advertLink, placeLabel, splitUnnamed, type UnnamedLink, advertFunnel, advertOrderStates, pinnedFirst } from "./promoAdverts";
 
 const zero = { visitors: 0, entered_number: 0, started_payment: 0, buyers: 0, orders_paid: 0, sales: 0, profit: 0, topup_amount: 0, service_orders: 0, service_sales: 0, service_profit: 0, first_visit: null, last_visit: null };
 
@@ -73,5 +73,13 @@ describe("pinned adverts", () => {
     const steps = advertFunnel({ visitors: 31, entered_number: 6, started_payment: 6, buyers: 3 });
     expect(steps.map((s) => [s.label, s.count, s.ofVisitors])).toEqual([["Visited", 31, 100], ["Typed a number", 6, 19.4], ["Started paying", 6, 19.4], ["Bought", 3, 9.7]]);
     expect(advertFunnel({ visitors: 0 }).every((s) => s.ofVisitors === null)).toBe(true);
+  });
+});
+
+describe("where an advert's orders are", () => {
+  it("splits paid orders into delivered, in progress and MTN verification", () => {
+    expect(advertOrderStates({ orders_delivered: 23, orders_in_progress: 6, orders_verifying: 10 }).map((s) => [s.label, s.count]))
+      .toEqual([["Delivered", 23], ["In progress", 6], ["MTN verification", 10]]);
+    expect(advertOrderStates({}).every((s) => s.count === 0)).toBe(true);
   });
 });

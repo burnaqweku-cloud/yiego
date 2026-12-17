@@ -22,6 +22,8 @@ export const placeLabel = (place: string) => ADVERT_PLACES.find((p) => p.value =
 export interface AdvertNumbers {
   visitors: number; entered_number: number; started_payment: number; buyers: number; orders_paid: number; sales: number; profit: number; topup_amount: number;
   service_orders: number; service_sales: number; service_profit: number; first_visit: string | null; last_visit: string | null;
+  /** Where its paid data orders are now (17 Dec 2026); refunded ones are in none of the three. */
+  orders_delivered?: number; orders_in_progress?: number; orders_verifying?: number;
 }
 export interface PromoAdvert extends AdvertNumbers {
   id: string; name: string; place: AdvertPlace; source: string | null; campaign: string | null; cost: number; note: string | null; created_at: string; ended_at: string | null;
@@ -81,6 +83,17 @@ export function advertFunnel(a: Partial<AdvertNumbers>): FunnelStep[] {
     { label: "Typed a number", count: n(a.entered_number), ofVisitors: pct(n(a.entered_number)) },
     { label: "Started paying", count: n(a.started_payment), ofVisitors: pct(n(a.started_payment)) },
     { label: "Bought", count: n(a.buyers), ofVisitors: pct(n(a.buyers)) },
+  ];
+}
+
+export interface OrderState { key: "delivered" | "progress" | "verify"; label: string; count: number }
+/** An advert's paid data orders by where they are now: delivered, still on the way, or held for MTN verification. */
+export function advertOrderStates(a: Partial<AdvertNumbers>): OrderState[] {
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return [
+    { key: "delivered", label: "Delivered", count: n(a.orders_delivered) },
+    { key: "progress", label: "In progress", count: n(a.orders_in_progress) },
+    { key: "verify", label: "MTN verification", count: n(a.orders_verifying) },
   ];
 }
 

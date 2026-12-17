@@ -7,7 +7,7 @@ import { Field, inputCls, InlineAction, Panel, Pill, Row, Rows, Segmented, Stat,
 import PromoTracking from "@/components/admin/PromoTracking";
 import { formatGHS } from "@/lib/format";
 import { loadPromoTracking, type PromoTrackingReport } from "@/lib/promotionAnalytics";
-import { ADVERT_PLACES, advertError, advertFigures, advertFunnel, advertLink, advertShortLink, endAdvert, pinAdvert, pinnedFirst, placeLabel, saveAdvert, splitUnnamed, type AdvertPlace, type PromoAdvert, type UnnamedLink } from "@/lib/promoAdverts";
+import { ADVERT_PLACES, advertError, advertFigures, advertFunnel, advertLink, advertOrderStates, advertShortLink, endAdvert, pinAdvert, pinnedFirst, placeLabel, saveAdvert, splitUnnamed, type AdvertPlace, type PromoAdvert, type UnnamedLink } from "@/lib/promoAdverts";
 
 /* Every advert on its own: its own link, its own visitors, buyers, sales and profit, and what was paid for it.
    Dates are Ghana days. A person counts for the first advert that brought them. */
@@ -113,6 +113,7 @@ function AdvertCard({ advert: a, allTime, busy, pinned = false, onPin, onOpen, o
       <Stat label="Profit" value={formatGHS(f.profit)} note="before payment fees" loading={busy} />
       <Stat label="You paid" value={f.cost > 0 ? formatGHS(f.cost) : "Not entered"} note={allTime && f.costPerBuyer !== null ? `${formatGHS(f.costPerBuyer)} for each buyer` : undefined} tone={f.cost > 0 ? "default" : "muted"} />
     </StatGrid></div>
+    <OrderStates advert={a} />
     {pinned && <AdvertFunnel advert={a} />}
     {allTime && (f.result === null
       ? <p className="mt-2.5 text-[12px] text-muted-foreground">Enter what you paid for this advert to see whether it made money.</p>
@@ -124,6 +125,16 @@ function AdvertCard({ advert: a, allTime, busy, pinned = false, onPin, onOpen, o
       <Button size="sm" variant="quiet" onClick={onPin}>{a.pinned_at ? <><PinOff size={14} />Unpin</> : <><Pin size={14} />Pin to top</>}</Button>
     </div>
   </li>;
+}
+
+const STATE_TONE = { delivered: "bg-emerald-500/15 text-emerald-800", progress: "bg-sky-500/15 text-sky-800", verify: "bg-amber-400/20 text-amber-900" } as const;
+/** Where the advert's paid orders are now. Hidden until it has a paid order. */
+function OrderStates({ advert }: { advert: PromoAdvert }) {
+  const states = advertOrderStates(advert);
+  if (states.every((s) => s.count === 0)) return null;
+  return <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Where its orders are">
+    {states.map((s) => <span key={s.key} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium ${STATE_TONE[s.key]}`}><b className="font-semibold tabular-nums">{s.count}</b>{s.label}</span>)}
+  </div>;
 }
 
 /** For a pinned advert: how far its visitors got, step by step, as a share of everyone who visited. */
