@@ -9,16 +9,17 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return reply(405, { approve: false });
+  const text = await req.text().catch(() => "");
   let payload: unknown = null;
-  try { payload = JSON.parse(await req.text()); } catch { return reply(400, { approve: false, reason: "bad body" }); }
-  // Paystack may wrap the transfer in { data: {...} }; read either shape.
-  const p = (payload && typeof payload === "object" && "data" in (payload as Record<string, unknown>) && typeof (payload as Record<string, unknown>).data === "object"
-    ? (payload as Record<string, unknown>).data : payload) as Record<string, unknown>;
+  // JSON, else a form body read into an object, so the database still sees (and logs) what came.
+  try { payload = JSON.parse(text); } catch { payload = { form: Object.fromEntries(new URLSearchParams(text)) }; }
+  // The whole request goes to the database, which finds the transfer wherever it sits and keeps the request
+  // (17 Dec 2026: the first real request had no top-level or data.reference and was refused).
   try {
     const r = await fetch(`${URL_}/rest/v1/rpc/paystack_transfer_approve`, {
       method: "POST",
       headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", "Content-Profile": "phase1", "Accept-Profile": "phase1" },
-      body: JSON.stringify({ p_payload: p ?? {} }),
+      body: JSON.stringify({ p_payload: payload ?? {} }),
       signal: AbortSignal.timeout(4000),
     });
     const d = await r.json().catch(() => null) as { approve?: boolean; reason?: string } | null;
