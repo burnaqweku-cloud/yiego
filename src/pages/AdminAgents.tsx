@@ -14,6 +14,8 @@ import { adminDatabase, formatAdminDate } from "@/lib/admin-data";
 import { formatGHS } from "@/lib/format";
 import { useAuth } from "@/store/auth-context";
 import { readAll } from "@/lib/readAll";
+import { PaystackPayoutsPanel, PaystackStateLine, PayWithPaystackModal } from "@/components/admin/PaystackPayouts";
+import { psBusy } from "@/lib/paystackPayouts";
 
 /* Agents — applications to review, active agents, promos and the launch switch.
    Nothing here is visible to customers until the switch is on. */
@@ -29,7 +31,7 @@ const TAB_PATH: Record<Tab, string> = { overview: "/admin/agents", applications:
 const TAB_TITLE: Record<Tab, string> = { overview: "Agents", applications: "Applications", agents: "All agents", subscriptions: "Subscriptions", payouts: "Payments", promos: "Plan & promos", launch: "Launch" };
 interface Grant { id: string; agent_id: string; months: number; from_date: string; until_date: string; note: string | null; created_at: string }
 interface SubPayment { provider_reference: string; amount: number; status: string; verified_at: string | null; created_at: string; user_id: string | null; metadata: { agent_id?: string; percent_off?: number } | null }
-interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: PayoutStatus; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null }
+interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: PayoutStatus; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null; paid_from?: string | null; ps_state?: string | null; ps_message?: string | null }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => adminDatabase() as unknown as { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> };
 
@@ -49,6 +51,8 @@ export default function AdminAgents() {
   const [promos, setPromos] = useState<Promo[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [paying, setPaying] = useState<Payout | null>(null); const [payRef, setPayRef] = useState("");
+  // Pay with Paystack (17 Dec 2026): the withdrawal whose preview is open.
+  const [psPaying, setPsPaying] = useState<string | null>(null);
   // Where a payout was sent from: the bank, or a MoMo payout out of the Kora or (5 Dec 2026) Moolre balance (that
   // gateway takes its own charge, which its live balance already shows).
   const [payFrom, setPayFrom] = useState<"bank" | "kora" | "moolre">("bank"); const [payCharge, setPayCharge] = useState("");
@@ -283,6 +287,7 @@ export default function AdminAgents() {
       </>)}
 
       {tab === "payouts" && (<>
+        <PaystackPayoutsPanel isMaster={isMaster} onChanged={() => void load()} />
         <StatGrid cols={3}>
           <Stat loading={loading} label="Waiting to be paid" value={<Money value={payTotals.waiting} />} note={`${payoutsWaiting} request${payoutsWaiting === 1 ? "" : "s"} · send by MoMo, then mark paid`} tone={payoutsWaiting ? "warn" : "default"} />
           <Stat loading={loading} label="Paid out (all time)" value={<Money value={payTotals.paid} />} note={`${payouts.filter((p) => p.status === "paid").length} payments`} tone="good" />
@@ -299,7 +304,7 @@ export default function AdminAgents() {
                     <Pill tone={p.status === "paid" ? "good" : p.status === "rejected" || p.status === "cancelled" ? "muted" : "warn"}>{adminPayoutLabel(p.status)}</Pill>
                   </div>
                   <p className="mt-0.5 break-words text-[11px] leading-snug text-faint-foreground">{emails.get(g?.user_id ?? "") ?? "—"}</p>
-                  <p className="text-[11px] leading-snug text-faint-foreground">Requested {formatAdminDate(p.created_at)}{p.paid_at ? ` · paid ${formatAdminDate(p.paid_at)}` : ""}{p.paid_reference ? ` · ref ${p.paid_reference}` : ""}</p>
+                  <p className="text-[11px] leading-snug text-faint-foreground">Requested {formatAdminDate(p.created_at)}{p.paid_at ? ` · paid ${formatAdminDate(p.paid_at)}` : ""}{p.status === "paid" && p.paid_from === "paystack" ? " by Paystack" : ""}{p.paid_reference ? ` · ref ${p.paid_reference}` : ""}</p>
                   {p.note && <p className="text-[11px] leading-snug text-faint-foreground">{p.note}</p>}
                   <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5">
                     <div className="min-w-0"><p className="text-[10.5px] text-faint-foreground">Requested</p><p className="truncate text-[12.5px] font-semibold tabular-nums text-foreground">{formatGHS(Number(p.amount))}</p></div>
@@ -313,8 +318,9 @@ export default function AdminAgents() {
                     <span className="min-w-0 truncate text-right"><span className="font-semibold tabular-nums text-foreground">{p.momo_number}</span>{p.momo_network === "mtn" || p.momo_network === "telecel" || p.momo_network === "at" ? <span className="font-semibold text-primary-glow"> · {NUMBER_NETWORK_LABEL[p.momo_network]}</span> : <span className="text-amber"> · network not given</span>}{p.momo_name ? <span className="text-faint-foreground"> · {p.momo_name}</span> : null}</span>
                   </div>
                 </div>
-                {(p.status === "requested" || p.status === "approved") && <><div className="mt-3 flex gap-2">{p.status === "requested" && <Button size="sm" variant="quiet" onClick={() => void settle(p, "approve")}>Approve</Button>}<Button size="sm" className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button><Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>
-                  {p.status === "requested" && <p className="mt-1.5 text-[11.5px] text-faint-foreground">Tip: tap Approve before you send the MoMo. After that the agent can't cancel.</p>}</>}
+                {(p.status === "requested" || p.status === "approved") && <PaystackStateLine state={p.ps_state} message={p.ps_message} payoutId={p.id} onRetry={() => setPsPaying(p.id)} onChanged={() => void load()} showRetry={false} />}
+                {(p.status === "requested" || p.status === "approved") && !psBusy(p.ps_state) && <>{isMaster && <Button size="sm" className="mt-3 w-full" onClick={() => setPsPaying(p.id)}>{p.ps_state === "failed" || p.ps_state === "reversed" ? "Try Paystack again" : "Pay with Paystack"}</Button>}<div className="mt-2 flex gap-2"><Button size="sm" variant={isMaster ? "ghost" : "primary"} className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button>{p.status === "requested" && <Button size="sm" variant="quiet" onClick={() => void settle(p, "approve")}>Approve</Button>}<Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>
+                  {p.status === "requested" && <p className="mt-1.5 text-[11.5px] text-faint-foreground">Paying by hand? Tap Approve before you send the MoMo, then Mark paid. Pay with Paystack does both for you.</p>}</>}
               </li>); })}
           </Rows>
         </Panel>
@@ -393,6 +399,7 @@ export default function AdminAgents() {
           <div className="mt-4 flex justify-end gap-2"><Button variant="quiet" onClick={() => setRejecting(null)}>Cancel</Button><Button onClick={() => rejecting && void settle(rejecting, "reject", undefined, rejectNote.trim() || undefined)}>Reject</Button></div>
         </div>
       </Modal>
+      <PayWithPaystackModal payoutId={psPaying} onClose={() => setPsPaying(null)} onDone={() => { setPsPaying(null); void load(); window.setTimeout(() => void load(), 20000); }} />
       <Modal open={paying !== null} onClose={() => setPaying(null)} label="Mark payout paid">
         <div className="w-[min(92vw,400px)] p-5">
           <h2 className="text-[16px] font-semibold text-foreground">Mark paid · {paying ? formatGHS(Number(paying.net)) : ""}</h2>

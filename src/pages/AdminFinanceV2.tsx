@@ -69,8 +69,10 @@ export default function AdminFinanceV2() {
   useEffect(() => { void load(); }, [load]);
   const refresh = () => { void load(); void ps.load(); void kor.load(); void mool.load(); };
 
+  // Paystack's own balance (17 Dec 2026): what the owner tops up to pay agents. Read live, like Kora and Moolre.
+  const psBalance = ps.reading?.balance.ok ? ps.reading.balance.items?.find((x) => x.currency === "GHS")?.amount ?? 0 : null;
   const view = useMemo(() => {
-    if (!balances || !ps.held || !kor.held || !mool.held) return null;
+    if (!balances || !ps.held || !kor.held || !mool.held || psBalance == null) return null;
     const num = (code: string) => Number(balances.find((x) => x.code === code)?.balance ?? 0);
     const supplierLines: (Line & { reportedAt: string | null; reported: boolean })[] = suppliers.map((s) => ({
       code: s.code, name: s.name, amount: s.confirmed_balance != null ? Number(s.confirmed_balance) : num(`float_${s.code}`), reportedAt: s.confirmed_at, reported: s.confirmed_balance != null,
@@ -82,8 +84,8 @@ export default function AdminFinanceV2() {
     // Bank 2 (8 Dec 2026): Paystack's payouts from the new sub account land with a second person (Jude, 0557375894);
     // the first bank keeps what was paid out before. Both are ours, so profit counts both.
     const bank = num("bank"), bank2 = num("bank2"), capital = num("outside_funding"), kora = kor.held.total, moolre = mool.held.net;
-    return { bank, bank2, capital, kora, moolre, supplierLines, owed, ...financeProfit({ bank: bank + bank2, paystack: ps.held.total, kora, moolre, suppliers: supplierLines, owed, capital }) };
-  }, [balances, suppliers, ps.held, kor.held, mool.held]);
+    return { bank, bank2, capital, kora, moolre, psBalance, supplierLines, owed, ...financeProfit({ bank: bank + bank2, paystack: ps.held.total, paystackBalance: psBalance, kora, moolre, suppliers: supplierLines, owed, capital }) };
+  }, [balances, suppliers, ps.held, kor.held, mool.held, psBalance]);
 
   return <div className="space-y-6">
     <AdminPageHeader title="Finance" description={ps.reading ? `Paystack read ${when(ps.reading.read_at)}` : "Bank, Paystack, suppliers, debts and profit."}
@@ -107,6 +109,7 @@ export default function AdminFinanceV2() {
         <Stat label="Money at bank" value={<Money value={view.bank} />} icon={Banknote} tone="good" note="Master balance · Ishmael · 0536529090" to="/admin/finance/master" />
         <Stat label="Money at bank 2" value={<Money value={view.bank2} />} icon={Banknote} tone="good" note="Jude · 0557375894 · Paystack pays out here from 8 Dec" />
         <Stat label="Money at Paystack" value={<Money value={ps.held.total} />} icon={PiggyBank} note="From Paystack · tap for details" to="/admin/finance-v2/paystack" />
+        <Stat label="Paystack balance" value={<Money value={view.psBalance} />} icon={PiggyBank} note="Topped up to pay agents · from Paystack" to="/admin/agents/payouts" />
         <Stat label="Money at Kora" value={<Money value={view.kora} />} icon={PiggyBank} note={<>
           <span className="block">Available: {formatGHS(kor.held?.available ?? 0)}</span>
           <span className="block">Pending: {formatGHS(kor.held?.pending ?? 0)}</span>
@@ -147,7 +150,7 @@ export default function AdminFinanceV2() {
         })()} />
       </StatGrid>
       <p className="break-words text-xs leading-5 tabular-nums text-muted-foreground">
-        Bank {formatGHS(view.bank)} + Bank 2 {formatGHS(view.bank2)} + Paystack {formatGHS(ps.held.total)}{view.kora !== 0 ? <> + Kora {formatGHS(view.kora)}</> : null}{view.moolre !== 0 ? <> + Moolre {formatGHS(view.moolre)}</> : null} + suppliers {formatGHS(view.supplierTotal)} − owed {formatGHS(view.owedTotal)} − capital {formatGHS(view.capital)} = <span className="font-semibold text-foreground">{formatGHS(view.profit)}</span>
+        Bank {formatGHS(view.bank)} + Bank 2 {formatGHS(view.bank2)} + Paystack {formatGHS(ps.held.total)}{view.psBalance !== 0 ? <> + Paystack balance {formatGHS(view.psBalance)}</> : null}{view.kora !== 0 ? <> + Kora {formatGHS(view.kora)}</> : null}{view.moolre !== 0 ? <> + Moolre {formatGHS(view.moolre)}</> : null} + suppliers {formatGHS(view.supplierTotal)} − owed {formatGHS(view.owedTotal)} − capital {formatGHS(view.capital)} = <span className="font-semibold text-foreground">{formatGHS(view.profit)}</span>
       </p>
 
       <Panel title="At suppliers" icon={Store} note={`total ${formatGHS(view.supplierTotal)}`}>

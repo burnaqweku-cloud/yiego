@@ -13,6 +13,9 @@ describe("rebuilt finance profit", () => {
   it("agent payout of 21 (20 sent) raises profit by the 1 fee", () => expect(p({ bank: 980, owed: [{ code: "w", name: "Wallets", amount: 279 }] })).toBe(801));
   it("wallet refund of 10 moves debt only, bank unchanged", () => expect(p({ owed: [{ code: "w", name: "Wallets", amount: 310 }] })).toBe(790));
   it("counts Moolre's live balance like Kora's", () => expect(financeProfit({ ...base, kora: 50, moolre: 69.68 }).profit).toBe(919.68));
+  it("counts the Paystack balance (for agent payouts) once", () => expect(financeProfit({ ...base, paystackBalance: 400 }).profit).toBe(financeProfit(base).profit + 400));
+  it("a top-up from the bank into the Paystack balance leaves profit unchanged", () => expect(financeProfit({ ...base, bank: base.bank - 400, paystackBalance: 400 }).profit).toBe(financeProfit(base).profit));
+  it("paying an agent GH₵20 from the Paystack balance only costs the GH₵1 charge", () => expect(financeProfit({ ...base, paystackBalance: 379, owed: [...base.owed, { code: "owed_to_agents", name: "Agents", amount: -20 }] }).profit).toBe(financeProfit({ ...base, paystackBalance: 400 }).profit - 1));
   it("moving 60 from Moolre to the bank leaves profit unchanged", () => expect(financeProfit({ ...base, bank: 1060, moolre: 9.68 }).profit).toBe(financeProfit({ ...base, moolre: 69.68 }).profit));
 });
 
