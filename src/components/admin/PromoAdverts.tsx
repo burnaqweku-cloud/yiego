@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Copy, Megaphone, Pencil, Plus, RefreshCw, Tag, X } from "lucide-react";
+import { ArrowRight, Copy, Megaphone, Pencil, Pin, PinOff, Plus, RefreshCw, Tag, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import Modal from "@/components/ui/modal";
@@ -7,7 +7,7 @@ import { Field, inputCls, InlineAction, Panel, Pill, Row, Rows, Segmented, Stat,
 import PromoTracking from "@/components/admin/PromoTracking";
 import { formatGHS } from "@/lib/format";
 import { loadPromoTracking, type PromoTrackingReport } from "@/lib/promotionAnalytics";
-import { ADVERT_PLACES, advertError, advertFigures, advertLink, advertShortLink, endAdvert, placeLabel, saveAdvert, splitUnnamed, type AdvertPlace, type PromoAdvert, type UnnamedLink } from "@/lib/promoAdverts";
+import { ADVERT_PLACES, advertError, advertFigures, advertFunnel, advertLink, advertShortLink, endAdvert, pinAdvert, pinnedFirst, placeLabel, saveAdvert, splitUnnamed, type AdvertPlace, type PromoAdvert, type UnnamedLink } from "@/lib/promoAdverts";
 
 /* Every advert on its own: its own link, its own visitors, buyers, sales and profit, and what was paid for it.
    Dates are Ghana days. A person counts for the first advert that brought them. */
@@ -40,6 +40,12 @@ export default function PromoAdverts() {
   if (open) return <PromoTracking advert={{ id: open.id, name: open.name }} onBack={() => { setOpen(null); void load(); }} />;
 
   const adverts = report?.adverts ?? [];
+  const { pinned, rest } = pinnedFirst(adverts);
+  const togglePin = async (a: PromoAdvert) => {
+    const { error } = await pinAdvert(a.id, !a.pinned_at);
+    if (error) { toast.error(advertError(error.message)); return; }
+    toast.success(a.pinned_at ? "Unpinned." : "Pinned to the top."); void load();
+  };
   const { tagged, plain } = splitUnnamed(report?.unnamed);
   const allTime = period === "all";
 
@@ -55,7 +61,16 @@ export default function PromoAdverts() {
       : !report.adverts ? <p className="text-sm text-muted-foreground">The adverts list is not switched on in the database yet.</p> : <>
         {!allTime && <p className="text-[11.5px] text-muted-foreground">Showing what happened in this period. What you paid is compared in <span className="text-foreground">All time</span>.</p>}
         {adverts.length === 0 ? <p className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 text-[12.5px] text-muted-foreground">No adverts yet. Add one to get its own link.</p>
-          : <ul className="space-y-3">{adverts.map((a) => <AdvertCard key={a.id} advert={a} allTime={allTime} busy={busy} onOpen={() => setOpen(a)} onEdit={() => setEditor({ mode: "edit", advert: a })} />)}</ul>}
+          : <>
+            {pinned.length > 0 && <div className="space-y-2">
+              <p className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground"><Pin size={13} className="text-primary-glow" />Pinned</p>
+              <ul className="space-y-3">{pinned.map((a) => <AdvertCard key={a.id} advert={a} allTime={allTime} busy={busy} pinned onPin={() => void togglePin(a)} onOpen={() => setOpen(a)} onEdit={() => setEditor({ mode: "edit", advert: a })} />)}</ul>
+            </div>}
+            {rest.length > 0 && <div className="space-y-2">
+              {pinned.length > 0 && <p className="pt-1 text-[12px] font-semibold text-muted-foreground">All other adverts</p>}
+              <ul className="space-y-3">{rest.map((a) => <AdvertCard key={a.id} advert={a} allTime={allTime} busy={busy} onPin={() => void togglePin(a)} onOpen={() => setOpen(a)} onEdit={() => setEditor({ mode: "edit", advert: a })} />)}</ul>
+            </div>}
+          </>}
 
         {tagged.length > 0 && <Panel title="Links without a name" icon={Tag} note="Tagged links people are already tapping">
           <Rows empty="">{tagged.map((l) => { const f = advertFigures(l); return <Row key={`${l.source}|${l.campaign}`}
@@ -79,10 +94,10 @@ export default function PromoAdverts() {
   </section>;
 }
 
-function AdvertCard({ advert: a, allTime, busy, onOpen, onEdit }: { advert: PromoAdvert; allTime: boolean; busy: boolean; onOpen: () => void; onEdit: () => void }) {
+function AdvertCard({ advert: a, allTime, busy, pinned = false, onPin, onOpen, onEdit }: { advert: PromoAdvert; allTime: boolean; busy: boolean; pinned?: boolean; onPin: () => void; onOpen: () => void; onEdit: () => void }) {
   const f = advertFigures(a);
   const seen = a.first_visit ? `first visitor ${day(a.first_visit)} · last ${when(a.last_visit)}` : "nobody has tapped the link yet";
-  return <li className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+  return <li className={`rounded-xl border p-3 ${pinned ? "border-primary/40 bg-primary/[0.05]" : "border-white/[0.07] bg-white/[0.02]"}`}>
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <h2 className="truncate text-[14.5px] font-semibold text-foreground">{a.name}</h2>
@@ -98,6 +113,7 @@ function AdvertCard({ advert: a, allTime, busy, onOpen, onEdit }: { advert: Prom
       <Stat label="Profit" value={formatGHS(f.profit)} note="before payment fees" loading={busy} />
       <Stat label="You paid" value={f.cost > 0 ? formatGHS(f.cost) : "Not entered"} note={allTime && f.costPerBuyer !== null ? `${formatGHS(f.costPerBuyer)} for each buyer` : undefined} tone={f.cost > 0 ? "default" : "muted"} />
     </StatGrid></div>
+    {pinned && <AdvertFunnel advert={a} />}
     {allTime && (f.result === null
       ? <p className="mt-2.5 text-[12px] text-muted-foreground">Enter what you paid for this advert to see whether it made money.</p>
       : <p className={`mt-2.5 text-[12.5px] font-medium ${f.result >= 0 ? "text-success" : "text-danger"}`}>{f.result >= 0 ? `Made ${formatGHS(f.result)} after paying for the advert.` : `Lost ${formatGHS(Math.abs(f.result))} so far: profit ${formatGHS(f.profit)}, advert ${formatGHS(f.cost)}.`}</p>)}
@@ -105,8 +121,21 @@ function AdvertCard({ advert: a, allTime, busy, onOpen, onEdit }: { advert: Prom
       <Button size="sm" variant="soft" onClick={() => copy(advertLink(a), "Link copied.")}><Copy size={14} />Copy link</Button>
       <Button size="sm" variant="soft" onClick={onOpen}>See everything<ArrowRight size={14} /></Button>
       <Button size="sm" variant="quiet" onClick={onEdit}><Pencil size={14} />Edit</Button>
+      <Button size="sm" variant="quiet" onClick={onPin}>{a.pinned_at ? <><PinOff size={14} />Unpin</> : <><Pin size={14} />Pin to top</>}</Button>
     </div>
   </li>;
+}
+
+/** For a pinned advert: how far its visitors got, step by step, as a share of everyone who visited. */
+function AdvertFunnel({ advert }: { advert: PromoAdvert }) {
+  const steps = advertFunnel(advert);
+  return <div className="mt-3 space-y-1.5" aria-label="How far visitors got">
+    {steps.map((s) => <div key={s.label} className="grid grid-cols-[7.5rem_minmax(0,1fr)_4.5rem] items-center gap-2 text-[12px]">
+      <span className="text-muted-foreground">{s.label}</span>
+      <span className="h-2.5 overflow-hidden rounded-full bg-white/[0.06]"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(s.ofVisitors ?? 0, s.count > 0 ? 2 : 0)}%` }} /></span>
+      <span className="text-right tabular-nums text-foreground"><b className="font-semibold">{s.count}</b>{s.ofVisitors !== null && s.label !== "Visited" ? <span className="text-faint-foreground"> · {s.ofVisitors}%</span> : null}</span>
+    </div>)}
+  </div>;
 }
 
 /** Add an advert, change one, or name a link that is already out. A saved advert shows its two links to copy. */

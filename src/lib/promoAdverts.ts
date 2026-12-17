@@ -25,6 +25,8 @@ export interface AdvertNumbers {
 }
 export interface PromoAdvert extends AdvertNumbers {
   id: string; name: string; place: AdvertPlace; source: string | null; campaign: string | null; cost: number; note: string | null; created_at: string; ended_at: string | null;
+  /** Pinned to the top of the Adverts page (owner, 17 Dec 2026), newest pin first. */
+  pinned_at?: string | null;
 }
 /** A tagged link people are already clicking that nobody has named as an advert yet (or the plain link, campaign "unlabelled"). */
 export interface UnnamedLink extends AdvertNumbers { source: string; campaign: string }
@@ -62,6 +64,26 @@ export function advertFigures(a: Partial<AdvertNumbers> & { cost?: number | null
   };
 }
 
+/** Pinned adverts first (the newest pin on top), then the rest in the order the server sent them. */
+export function pinnedFirst<T extends { pinned_at?: string | null }>(list: T[]): { pinned: T[]; rest: T[] } {
+  const pinned = list.filter((a) => a.pinned_at).sort((a, b) => String(b.pinned_at).localeCompare(String(a.pinned_at)));
+  return { pinned, rest: list.filter((a) => !a.pinned_at) };
+}
+
+export interface FunnelStep { label: string; count: number; ofVisitors: number | null }
+/** How far an advert's visitors got: landed, typed a number, started paying, bought. Each step as a share of visitors. */
+export function advertFunnel(a: Partial<AdvertNumbers>): FunnelStep[] {
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const visitors = n(a.visitors);
+  const pct = (v: number) => (visitors > 0 ? Math.round((v / visitors) * 1000) / 10 : null);
+  return [
+    { label: "Visited", count: visitors, ofVisitors: visitors > 0 ? 100 : null },
+    { label: "Typed a number", count: n(a.entered_number), ofVisitors: pct(n(a.entered_number)) },
+    { label: "Started paying", count: n(a.started_payment), ofVisitors: pct(n(a.started_payment)) },
+    { label: "Bought", count: n(a.buyers), ofVisitors: pct(n(a.buyers)) },
+  ];
+}
+
 /** Splits what no advert owns: tagged links that could be named, and the plain link (everything with no campaign tag, added up). */
 export function splitUnnamed(list: UnnamedLink[] | null | undefined): { tagged: UnnamedLink[]; plain: { visitors: number; buyers: number; orders: number; sales: number } } {
   const tagged: UnnamedLink[] = []; const plain = { visitors: 0, buyers: 0, orders: 0, sales: 0 };
@@ -81,6 +103,7 @@ export const saveAdvert = (a: AdvertInput) => db().rpc<PromoAdvert>("admin_promo
   p_id: a.id ?? null, p_name: a.name, p_place: a.place, p_cost: a.cost, ...(a.id ? {} : a.campaign || a.source ? { p_source: a.source ?? null, p_campaign: a.campaign ?? null } : {}),
 });
 export const endAdvert = (id: string, ended: boolean) => db().rpc<boolean>("admin_promo_advert_end", { p_id: id, p_ended: ended });
+export const pinAdvert = (id: string, pinned: boolean) => db().rpc<boolean>("admin_promo_advert_pin", { p_id: id, p_pinned: pinned });
 
 /** A plain sentence for whatever the server said. */
 export function advertError(message: string | null | undefined): string {

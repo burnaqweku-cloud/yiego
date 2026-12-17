@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advertError, advertFigures, advertLink, placeLabel, splitUnnamed, type UnnamedLink } from "./promoAdverts";
+import { advertError, advertFigures, advertLink, placeLabel, splitUnnamed, type UnnamedLink, advertFunnel, pinnedFirst } from "./promoAdverts";
 
 const zero = { visitors: 0, entered_number: 0, started_payment: 0, buyers: 0, orders_paid: 0, sales: 0, profit: 0, topup_amount: 0, service_orders: 0, service_sales: 0, service_profit: 0, first_visit: null, last_visit: null };
 
@@ -59,5 +59,19 @@ describe("advert errors", () => {
     expect(advertError("advert_name_required")).toMatch(/name/);
     expect(advertError("advert_tag_taken")).toMatch(/already has a name/);
     expect(advertError(undefined)).toMatch(/try again/);
+  });
+});
+
+describe("pinned adverts", () => {
+  it("come first, newest pin on top, and the rest keep their order", () => {
+    const list = [{ id: "a" }, { id: "b", pinned_at: "2026-12-17T09:00:00Z" }, { id: "c" }, { id: "d", pinned_at: "2026-12-17T10:00:00Z" }];
+    const { pinned, rest } = pinnedFirst(list);
+    expect(pinned.map((x) => x.id)).toEqual(["d", "b"]);
+    expect(rest.map((x) => x.id)).toEqual(["a", "c"]);
+  });
+  it("show how far visitors got, as a share of visitors", () => {
+    const steps = advertFunnel({ visitors: 31, entered_number: 6, started_payment: 6, buyers: 3 });
+    expect(steps.map((s) => [s.label, s.count, s.ofVisitors])).toEqual([["Visited", 31, 100], ["Typed a number", 6, 19.4], ["Started paying", 6, 19.4], ["Bought", 3, 9.7]]);
+    expect(advertFunnel({ visitors: 0 }).every((s) => s.ofVisitors === null)).toBe(true);
   });
 });
