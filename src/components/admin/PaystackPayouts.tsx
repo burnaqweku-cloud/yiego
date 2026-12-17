@@ -26,7 +26,7 @@ async function call<T = any>(body: Record<string, unknown>): Promise<T & { error
   return { error: error?.message ?? "No answer from the server." } as T & { error?: string };
 }
 
-interface Status { balance: number | null; settings: { auto: boolean; maxAuto: number; lowBalance: number } }
+interface Status { balance: number | null; settings: { auto: boolean; maxAuto: number; lowBalance: number; otpOffAt?: string | null } }
 
 export function PaystackPayoutsPanel({ isMaster, onChanged }: { isMaster: boolean; onChanged?: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -73,6 +73,7 @@ export function PaystackPayoutsPanel({ isMaster, onChanged }: { isMaster: boolea
             : "You pay each one with \"Pay with Paystack\". Turn on to pay new ones by themselves."}</div>
         </div>
       </div>
+      {status && <OtpOffBox offAt={status.settings.otpOffAt ?? null} onDone={() => void load()} />}
     </Panel>
     <Modal open={confirmAuto !== null} onClose={() => setConfirmAuto(null)} label="Auto-pay">
       <div className="w-[min(92vw,420px)] p-5">
@@ -177,13 +178,53 @@ export function PayWithPaystackModal({ payoutId, onClose, onDone }: { payoutId: 
   </Modal>;
 }
 
+/* Paystack asks the business owner for an OTP on every transfer until it is switched off (17 Dec 2026: on for this
+   account, and no switch on its dashboard). Paystack texts the code to the owner; it is typed here, never in chat. */
+function OtpOffBox({ offAt, onDone }: { offAt: string | null; onDone: () => void }) {
+  const [step, setStep] = useState<"idle" | "code">("idle"); const [code, setCode] = useState(""); const [busy, setBusy] = useState(false); const [note, setNote] = useState<string | null>(null);
+  if (offAt && step === "idle") return <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-success"><CheckCircle2 size={13} />Paystack's OTP for payouts is off.</p>;
+  const start = async () => {
+    setBusy(true); const r = await call<{ note?: string }>({ action: "otp_off_start" }); setBusy(false);
+    if (r.error) return toast.error(r.error);
+    setNote(r.note ?? "Paystack sent you a code."); setCode(""); setStep("code");
+  };
+  const finish = async () => {
+    setBusy(true); const r = await call<{ note?: string }>({ action: "otp_off_finish", otp: code }); setBusy(false); setCode("");
+    if (r.error) return toast.error(r.error);
+    toast.success("Paystack's OTP for payouts is off."); setStep("idle"); onDone();
+  };
+  return <div className="mt-2 rounded-xl bg-amber/10 p-2.5 text-[12px] text-foreground">
+    {step === "idle" ? <>
+      <p className="font-semibold">Paystack asks you for an OTP on each payout</p>
+      <p className="mt-0.5 text-[11.5px] text-muted-foreground">Turn it off so payouts go through without you. Paystack sends a code to your phone to confirm.</p>
+      <Button size="sm" variant="ghost" className="mt-2" disabled={busy} onClick={() => void start()}>{busy ? "Asking Paystack…" : "Turn off Paystack's OTP"}</Button>
+    </> : <>
+      <p className="font-semibold">{note}</p>
+      <p className="mt-0.5 text-[11.5px] text-muted-foreground">Type the code here. Don't send it to anyone.</p>
+      <div className="mt-2 flex gap-2"><input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" placeholder="Code" className={`${inputCls} max-w-[140px]`} /><Button size="sm" disabled={busy || code.length < 4} onClick={() => void finish()}>{busy ? "Turning off…" : "Turn off"}</Button><Button size="sm" variant="quiet" onClick={() => setStep("idle")}>Cancel</Button></div>
+    </>}
+  </div>;
+}
+
 const LINE_TONE: Record<PsTone, string> = { info: "bg-sky-500/10 text-sky-800", warn: "bg-amber/10 text-amber", bad: "bg-danger/10 text-danger" };
 
 /** The Paystack line under a withdrawal, with Check now / Try Paystack again. */
 export function PaystackStateLine({ state, message, payoutId, onRetry, onChanged, showRetry = true }: { state: string | null | undefined; message: string | null | undefined; payoutId: string; onRetry: () => void; onChanged: () => void; showRetry?: boolean }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const [code, setCode] = useState("");
   const line = psLine(state, message);
   if (!line) return null;
+  const finalize = async () => {
+    setBusy(true);
+    const r = await call<{ state?: string }>({ action: "otp_finalize", payoutId, otp: code });
+    setBusy(false); setCode("");
+    if (r.error) toast.error(r.error);
+    else toast.success(r.state === "success" ? "Paid. The agent has been emailed." : "Paystack took the OTP. It shows Paid when Paystack confirms.");
+    onChanged();
+  };
+  const resend = async () => {
+    setBusy(true); const r = await call<{ note?: string }>({ action: "otp_resend", payoutId }); setBusy(false);
+    if (r.error) toast.error(r.error); else toast.success(r.note ?? "Paystack sent a new code.");
+  };
   const check = async () => {
     setBusy(true);
     const r = await call<{ state?: string; note?: string }>({ action: "check", payoutId });
@@ -193,7 +234,8 @@ export function PaystackStateLine({ state, message, payoutId, onRetry, onChanged
     onChanged();
   };
   return <div className={`mt-2 rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold ${LINE_TONE[line.tone]}`}>
-    <p>{line.text}</p>
+    <p>{state === "otp" ? "Paystack is holding this payout for an OTP. Type the code Paystack sent you to send it now." : line.text}</p>
+    {state === "otp" && <div className="mt-1.5 flex flex-wrap items-center gap-2"><input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" autoComplete="one-time-code" placeholder="OTP" className={`${inputCls} h-9 max-w-[120px]`} /><Button size="sm" disabled={busy || code.length < 4} onClick={() => void finalize()}>Send with this OTP</Button><button type="button" disabled={busy} onClick={() => void resend()} className="underline underline-offset-2">New code</button></div>}
     {line.action === "check" && <button type="button" disabled={busy} onClick={() => void check()} className="mt-1 underline underline-offset-2">{busy ? "Checking…" : "Check now"}</button>}
     {line.action === "retry" && showRetry && <button type="button" onClick={onRetry} className="mt-1 underline underline-offset-2">Try Paystack again</button>}
   </div>;

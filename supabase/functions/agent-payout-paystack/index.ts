@@ -11,7 +11,8 @@ import { autoHoldReason, failureText, feeFrom, momoBank, namesMatch, NETWORK_NAM
      agent_payout_paystack_claim   fixes the attempt's reference before anything is sent (one per attempt, never reused)
      agent_payout_paystack_result  records what Paystack said; marks paid and books it only on Paystack's "success"
    Callers:
-     master admin (two-step sign-in): status, preview {payoutId}, send {payoutId, confirmName}, check {payoutId}
+     master admin (two-step sign-in): status, preview {payoutId}, send {payoutId, confirmName}, check {payoutId},
+                                      otp_finalize {payoutId, otp}, otp_resend {payoutId}, otp_off_start, otp_off_finish {otp}
      the database (internal secret):  auto {payoutId} (new request, auto-pay on), verify {reference} (Paystack's
                                       transfer webhook), sweep (every 5 minutes)
    A transfer that gets no clear answer stays "sending" and is only ever asked about by its reference, never sent again. */
@@ -43,7 +44,7 @@ async function balance(): Promise<number | null> {
 async function settings(db: Db) {
   const { data } = await db.from("site_settings").select("value").eq("key", "agent_payout_paystack").maybeSingle();
   const v = (data?.value ?? {}) as Rec;
-  return { auto: v.auto === true, autoSince: typeof v.auto_since === "string" ? v.auto_since : null, maxAuto: Number(v.max_auto ?? 200), lowBalance: Number(v.low_balance ?? 100) };
+  return { auto: v.auto === true, autoSince: typeof v.auto_since === "string" ? v.auto_since : null, maxAuto: Number(v.max_auto ?? 200), lowBalance: Number(v.low_balance ?? 100), otpOffAt: typeof v.otp_off_at === "string" ? v.otp_off_at : null };
 }
 
 async function resolveName(number: string, bank: string) {
@@ -283,6 +284,35 @@ Deno.serve(async (req) => {
     if (action === "status") return jsonResponse({ ok: true, balance: await balance(), settings: await settings(db) });
     if (action === "preview" && body.payoutId) return jsonResponse(await preview(db, String(body.payoutId)));
     if (action === "send" && body.payoutId) return jsonResponse(await sendPayout(db, String(body.payoutId), { by: auth.user.id, auto: false, confirmName: body.confirmName == null ? null : String(body.confirmName) }));
+    // Paystack's OTP (17 Dec 2026: the account still asked for one). The code is typed by the owner on the admin page,
+    // sent straight to Paystack, and never stored or logged.
+    const otp = String(body.otp ?? "").replace(/\s/g, "");
+    if (action === "otp_finalize" || action === "otp_resend") {
+      const { data: t } = await db.from("agent_payout_transfers").select("reference, state, transfer_code").eq("payout_id", String(body.payoutId ?? "")).order("attempt", { ascending: false }).limit(1);
+      const last = t?.[0] as Rec | undefined;
+      if (!last || last.state !== "otp" || !last.transfer_code) return jsonResponse({ ok: false, error: "This withdrawal is not waiting for an OTP." });
+      if (action === "otp_resend") {
+        const r = await ps("/transfer/resend_otp", { method: "POST", body: JSON.stringify({ transfer_code: last.transfer_code, reason: "transfer" }) });
+        return jsonResponse(r.ok ? { ok: true, note: r.message ?? "Paystack sent a new OTP." } : { ok: false, error: r.message ?? `Paystack answered ${r.http}` });
+      }
+      if (!/^\d{4,8}$/.test(otp)) return jsonResponse({ ok: false, error: "Type the OTP Paystack sent you (numbers only)." });
+      const r = await ps("/transfer/finalize_transfer", { method: "POST", body: JSON.stringify({ transfer_code: last.transfer_code, otp }) });
+      if (!r.ok) return jsonResponse({ ok: false, error: r.message ?? `Paystack answered ${r.http}` });
+      return jsonResponse(await verifyReference(db, String(last.reference)));
+    }
+    if (action === "otp_off_start") {
+      const r = await ps("/transfer/disable_otp", { method: "POST", body: "{}" });
+      return jsonResponse(r.ok ? { ok: true, note: r.message ?? "Paystack sent you an OTP." } : { ok: false, error: r.message ?? `Paystack answered ${r.http}` });
+    }
+    if (action === "otp_off_finish") {
+      if (!/^\d{4,8}$/.test(otp)) return jsonResponse({ ok: false, error: "Type the OTP Paystack sent you (numbers only)." });
+      const r = await ps("/transfer/disable_otp_finalize", { method: "POST", body: JSON.stringify({ otp }) });
+      if (!r.ok) return jsonResponse({ ok: false, error: r.message ?? `Paystack answered ${r.http}` });
+      const { data: cur } = await db.from("site_settings").select("value").eq("key", "agent_payout_paystack").maybeSingle();
+      await db.from("site_settings").update({ value: { ...((cur?.value ?? {}) as Rec), otp_off_at: new Date().toISOString() }, updated_at: new Date().toISOString(), updated_by: auth.user.id }).eq("key", "agent_payout_paystack");
+      await db.from("audit_logs").insert({ actor_user_id: auth.user.id, action: "paystack_transfer_otp_disabled", target_type: "paystack", before_value: null, after_value: { message: r.message ?? null } });
+      return jsonResponse({ ok: true, note: r.message ?? "Paystack's OTP for transfers is off." });
+    }
     if (action === "check" && body.payoutId) {
       const { data: t } = await db.from("agent_payout_transfers").select("reference").eq("payout_id", String(body.payoutId)).order("attempt", { ascending: false }).limit(1);
       if (!t?.[0]) return jsonResponse({ ok: false, error: "Paystack has not been asked to pay this one." });
