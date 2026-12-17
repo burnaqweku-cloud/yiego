@@ -188,6 +188,9 @@ async function sendPayout(db: Db, id: string, opts: { by: string | null; auto: b
     return { ok: false, error: "No answer from Paystack. Nothing was sent. Try again." };
   }
 
+  // The approval link (paystack-transfer-approval) checks this recipient code, so it is saved before the transfer.
+  await db.rpc("agent_payout_paystack_recipient", { p_reference: reference, p_recipient: recipient });
+
   let t: Awaited<ReturnType<typeof ps>>;
   try {
     t = await ps("/transfer", { method: "POST", body: JSON.stringify({ source: "balance", amount: pesewas(net), recipient, reference, reason: "DataYego agent earnings", currency: "GHS" }) });
@@ -271,6 +274,12 @@ Deno.serve(async (req) => {
       if (action === "verify" && body.reference) return jsonResponse(await verifyReference(db, String(body.reference)));
       if (action === "sweep") return jsonResponse(await sweep(db));
       if (action === "status") return jsonResponse({ ok: true, balance: await balance(), settings: await settings(db) });
+      if (action === "transfers") {
+        // Read-only: Paystack's latest transfers on the whole account (ours start dypo_), to see who else sends money.
+        const r = await ps(`/transfer?perPage=${Math.min(100, Number(body.perPage ?? 50))}&page=1`);
+        const list = ((r.data ?? []) as Rec[]).map((x) => ({ reference: x.reference, ours: String(x.reference ?? "").startsWith("dypo_"), amount: Math.round(Number(x.amount ?? 0)) / 100, currency: x.currency, status: x.status, source: x.source, created: x.createdAt ?? x.created_at ?? null, reason: x.reason ?? null }));
+        return jsonResponse({ ok: r.ok, message: r.message, count: list.length, others: list.filter((x) => !x.ours).length, list });
+      }
       return jsonResponse({ error: "Unknown action" }, { status: 400 });
     }
     // Money goes out from here: master admin with the two-step sign-in only.
