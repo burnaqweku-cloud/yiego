@@ -65,3 +65,28 @@ describe("Paystack payouts: rules", () => {
     expect(failureText(null)).toBeNull();
   });
 });
+
+import { normalMomo, sendProblem } from "../../supabase/functions/agent-payout-paystack/rules";
+describe("Send money: server checks", () => {
+  it("reads MoMo numbers the ways people type them", () => {
+    expect(normalMomo("0241234567")).toBe("0241234567");
+    expect(normalMomo("+233 24 123 4567")).toBe("0241234567");
+    expect(normalMomo("241234567")).toBe("0241234567");
+    expect(normalMomo("0612345678")).toBeNull();
+    expect(normalMomo("02412")).toBeNull();
+  });
+  const ok = { number: "0241234567", network: "mtn", amount: 50, purpose: "to_bank2", supplier: null, note: "" };
+  it("accepts a clean send", () => expect(sendProblem(ok)).toBeNull());
+  it("refuses what it should", () => {
+    expect(sendProblem({ ...ok, number: null })).toBe("Type a 10-digit MoMo number.");
+    expect(sendProblem({ ...ok, network: "vodafone" })).toBe("Choose the network of the MoMo number.");
+    expect(sendProblem({ ...ok, amount: 0 })).toBe("Type the amount, like 50 or 50.50.");
+    expect(sendProblem({ ...ok, amount: 10.555 })).toBe("Type the amount, like 50 or 50.50.");
+    expect(sendProblem({ ...ok, amount: 50.5 })).toBeNull();
+    expect(sendProblem({ ...ok, purpose: "gift" })).toBe("Choose what the money is for.");
+    expect(sendProblem({ ...ok, purpose: "supplier_topup" })).toBe("Choose the supplier.");
+    expect(sendProblem({ ...ok, purpose: "supplier_topup", supplier: "datasika" })).toBeNull();
+    expect(sendProblem({ ...ok, purpose: "expense", note: "ab" })).toBe("Add a short note saying what it was for.");
+    expect(sendProblem({ ...ok, purpose: "owner_withdrawal", note: "lunch money" })).toBeNull();
+  });
+});

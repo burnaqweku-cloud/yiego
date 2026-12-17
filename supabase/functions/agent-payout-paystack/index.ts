@@ -3,7 +3,7 @@ import { createSupabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { requireCronSecret } from "../_shared/internal.ts";
 import { getPaystackSecretKey } from "../_shared/paystack.ts";
 import { sendEmail } from "../_shared/email.ts";
-import { autoHoldReason, failureText, feeFrom, momoBank, namesMatch, NETWORK_NAME, PAYOUT_CHARGE, pesewas, transferState, type PayoutNetwork } from "./rules.ts";
+import { autoHoldReason, failureText, feeFrom, momoBank, namesMatch, NETWORK_NAME, normalMomo, PAYOUT_CHARGE, pesewas, sendProblem, transferState, type PayoutNetwork } from "./rules.ts";
 
 /* Agent withdrawals sent by Paystack Transfers (17 Dec 2026, owner: "I'm tired of these sending money one by one").
    Money comes from the Paystack balance the owner tops up. The database holds every lock and decision
@@ -12,6 +12,7 @@ import { autoHoldReason, failureText, feeFrom, momoBank, namesMatch, NETWORK_NAM
      agent_payout_paystack_result  records what Paystack said; marks paid and books it only on Paystack's "success"
    Callers:
      master admin (two-step sign-in): status, preview {payoutId}, send {payoutId, confirmName}, check {payoutId},
+                                      send_preview / send_money ("Send money": any MoMo number, references dysend_…),
                                       otp_finalize {payoutId, otp}, otp_resend {payoutId}, otp_off_start, otp_off_finish {otp}
      the database (internal secret):  auto {payoutId} (new request, auto-pay on), verify {reference} (Paystack's
                                       transfer webhook), sweep (every 5 minutes)
@@ -89,7 +90,7 @@ async function paidEmail(db: Db, payoutId: string) {
   } catch { /* email is best-effort */ }
 }
 
-async function record(db: Db, reference: string, state: string, extra: { transferCode?: string | null; recipientCode?: string | null; fee?: number | null; message?: string | null } = {}) {
+async function recordPayout(db: Db, reference: string, state: string, extra: { transferCode?: string | null; recipientCode?: string | null; fee?: number | null; message?: string | null } = {}) {
   const { data, error } = await db.rpc("agent_payout_paystack_result", { p_reference: reference, p_state: state, p_transfer_code: extra.transferCode ?? null, p_recipient_code: extra.recipientCode ?? null, p_fee: extra.fee ?? null, p_message: extra.message ?? null });
   if (error) throw new Error(error.message);
   const r = (data ?? {}) as Rec;
@@ -106,10 +107,19 @@ async function lowBalanceCheck(db: Db) {
   }
 }
 
+const isSend = (reference: string) => reference.startsWith("dysend_");
+
+async function recordSend(db: Db, reference: string, state: string, extra: { transferCode?: string | null; recipientCode?: string | null; fee?: number | null; message?: string | null } = {}) {
+  const { data, error } = await db.rpc("paystack_send_result", { p_reference: reference, p_state: state, p_transfer_code: extra.transferCode ?? null, p_recipient_code: extra.recipientCode ?? null, p_fee: extra.fee ?? null, p_message: extra.message ?? null });
+  if (error) throw new Error(error.message);
+  return (data ?? {}) as Rec;
+}
+
 /** Ask Paystack about one attempt by its reference and record the answer. */
 async function verifyReference(db: Db, reference: string, staleMinutes = 10) {
-  const { data: t } = await db.from("agent_payout_transfers").select("reference, state, created_at").eq("reference", reference).maybeSingle();
+  const { data: t } = await db.from(isSend(reference) ? "paystack_sends" : "agent_payout_transfers").select("reference, state, created_at").eq("reference", reference).maybeSingle();
   if (!t) return { ok: false, error: "unknown_reference" };
+  const record = isSend(reference) ? recordSend : recordPayout;
   const v = await ps(`/transfer/verify/${encodeURIComponent(reference)}`);
   if (v.ok && v.data) {
     const st = transferState(v.data.status);
@@ -180,11 +190,11 @@ async function sendPayout(db: Db, id: string, opts: { by: string | null; auto: b
     const rc = await ps("/transferrecipient", { method: "POST", body: JSON.stringify({ type: "mobile_money", name: resolved, account_number: po.momo_number, bank_code: bank, currency: "GHS" }) });
     recipient = rc.ok ? String(rc.data?.recipient_code ?? "") || null : null;
     if (!recipient) {
-      await record(db, reference, "failed", { message: `Paystack refused the MoMo number: ${rc.message ?? rc.http}` });
+      await recordPayout(db, reference, "failed", { message: `Paystack refused the MoMo number: ${rc.message ?? rc.http}` });
       return { ok: false, error: `Paystack refused the MoMo number: ${rc.message ?? rc.http}. Nothing was sent.` };
     }
   } catch {
-    await record(db, reference, "failed", { message: "No answer from Paystack before sending. Nothing was sent." });
+    await recordPayout(db, reference, "failed", { message: "No answer from Paystack before sending. Nothing was sent." });
     return { ok: false, error: "No answer from Paystack. Nothing was sent. Try again." };
   }
 
@@ -204,17 +214,17 @@ async function sendPayout(db: Db, id: string, opts: { by: string | null; auto: b
     const v = await ps(`/transfer/verify/${encodeURIComponent(reference)}`);
     if (v.ok && v.data) {
       const st = transferState(v.data.status);
-      await record(db, reference, st, { transferCode: v.data.transfer_code ?? null, recipientCode: recipient, fee: feeFrom(v.data), message: st === "failed" ? failureText(v.data) ?? t.message : null });
+      await recordPayout(db, reference, st, { transferCode: v.data.transfer_code ?? null, recipientCode: recipient, fee: feeFrom(v.data), message: st === "failed" ? failureText(v.data) ?? t.message : null });
       return { ok: st !== "failed", state: st, reference };
     }
     if (v.http === 404 || /not found/i.test(v.message ?? "")) {
-      await record(db, reference, "failed", { recipientCode: recipient, message: t.message ?? `Paystack answered ${t.http}` });
+      await recordPayout(db, reference, "failed", { recipientCode: recipient, message: t.message ?? `Paystack answered ${t.http}` });
       return { ok: false, state: "failed", error: `Paystack refused it: ${t.message ?? t.http}. Nothing was sent.` };
     }
     return { ok: true, state: "sending", reference, note: "Paystack's answer was unclear. This is checked again in a few minutes." };
   }
   const st = transferState(t.data?.status);
-  const r = await record(db, reference, st, { transferCode: t.data?.transfer_code ?? null, recipientCode: recipient, fee: feeFrom(t.data), message: st === "otp" ? "Paystack is waiting for an OTP." : st === "failed" ? failureText(t.data) ?? t.message : null });
+  const r = await recordPayout(db, reference, st, { transferCode: t.data?.transfer_code ?? null, recipientCode: recipient, fee: feeFrom(t.data), message: st === "otp" ? "Paystack is waiting for an OTP." : st === "failed" ? failureText(t.data) ?? t.message : null });
   await lowBalanceCheck(db);
   return { ok: st !== "failed", state: st, reference, settled: Boolean(r.settled), resolvedName: resolved };
 }
@@ -242,11 +252,78 @@ async function preview(db: Db, id: string) {
   return { ok: true, payout: { id: po.id, who: who(po), net, number: po.momo_number, network: po.momo_network, givenName: po.momo_name }, resolvedName: resolved, nameMatches: match, balance: bal, charge: PAYOUT_CHARGE, warnings, problem, canSend: !problem };
 }
 
+/* "Send money" (17 Dec 2026): any MoMo number, by the master admin, booked by what it is for. */
+async function sendPreview(db: Db, body: Rec) {
+  const number = normalMomo(body.number);
+  const bank = momoBank(String(body.network ?? ""));
+  const amount = Number(body.amount);
+  if (!number) return { ok: false, error: "Type a 10-digit MoMo number." };
+  if (!bank) return { ok: false, error: "Choose the network of the MoMo number." };
+  const [resolved, bal] = await Promise.all([resolveName(number, bank), balance()]);
+  let problem: string | null = null;
+  if (!resolved) problem = `Paystack could not find ${number} on ${NETWORK_NAME[body.network as PayoutNetwork]}. Check the number and network.`;
+  else if (bal == null) problem = "Could not read the Paystack balance.";
+  else if (bal < amount + PAYOUT_CHARGE) problem = `Paystack balance is ${money(bal)}. Top up first.`;
+  return { ok: true, resolvedName: resolved, balance: bal, charge: PAYOUT_CHARGE, problem };
+}
+
+async function sendMoney(db: Db, body: Rec, by: string) {
+  const number = normalMomo(body.number);
+  const problem = sendProblem({ number, network: body.network, amount: body.amount, purpose: body.purpose, supplier: body.supplier, note: body.note });
+  if (problem) return { ok: false, error: problem };
+  const bank = momoBank(String(body.network))!;
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  const resolved = await resolveName(number!, bank);
+  if (!resolved) return { ok: false, error: `Paystack could not find ${number} on that network.` };
+  if (String(body.confirmName ?? "") !== resolved) return { ok: false, error: `Paystack now gives the name ${resolved}. Check it again.` };
+  const bal = await balance();
+  if (bal == null) return { ok: false, error: "Could not read the Paystack balance. Try again." };
+  if (bal < amount + PAYOUT_CHARGE) return { ok: false, error: `Paystack balance is ${money(bal)}. Top up first.` };
+  const { data: made, error: madeError } = await db.rpc("paystack_send_create", { p_number: number, p_network: body.network, p_amount: amount, p_purpose: body.purpose, p_supplier: body.supplier ?? null, p_note: body.note ?? null, p_resolved_name: resolved, p_by: by });
+  if (madeError) return { ok: false, error: madeError.message.replace(/^just_sent: /, "") };
+  const reference = String((made as Rec).reference);
+  let recipient: string | null = null;
+  try {
+    const rc = await ps("/transferrecipient", { method: "POST", body: JSON.stringify({ type: "mobile_money", name: resolved, account_number: number, bank_code: bank, currency: "GHS" }) });
+    recipient = rc.ok ? String(rc.data?.recipient_code ?? "") || null : null;
+    if (!recipient) { await recordSend(db, reference, "failed", { message: `Paystack refused the MoMo number: ${rc.message ?? rc.http}` }); return { ok: false, error: `Paystack refused the MoMo number: ${rc.message ?? rc.http}. Nothing was sent.` }; }
+  } catch {
+    await recordSend(db, reference, "failed", { message: "No answer from Paystack before sending. Nothing was sent." });
+    return { ok: false, error: "No answer from Paystack. Nothing was sent. Try again." };
+  }
+  await db.rpc("paystack_send_recipient", { p_reference: reference, p_recipient: recipient });
+  let t: Awaited<ReturnType<typeof ps>>;
+  try {
+    t = await ps("/transfer", { method: "POST", body: JSON.stringify({ source: "balance", amount: pesewas(amount), recipient, reference, reason: String(body.note ?? "DataYego").slice(0, 100) || "DataYego", currency: "GHS" }) });
+  } catch {
+    return { ok: true, state: "sending", reference, note: "Sent to Paystack. Its answer did not arrive yet; this is checked again in a few minutes." };
+  }
+  if (t.http >= 500) return { ok: true, state: "sending", reference, note: "Paystack did not answer clearly. This is checked again in a few minutes." };
+  if (!t.ok) {
+    const v = await ps(`/transfer/verify/${encodeURIComponent(reference)}`);
+    if (v.ok && v.data) {
+      const st = transferState(v.data.status);
+      await recordSend(db, reference, st, { transferCode: v.data.transfer_code ?? null, recipientCode: recipient, fee: feeFrom(v.data), message: st === "failed" ? failureText(v.data) ?? t.message : null });
+      return { ok: st !== "failed", state: st, reference };
+    }
+    if (v.http === 404 || /not found/i.test(v.message ?? "")) {
+      await recordSend(db, reference, "failed", { recipientCode: recipient, message: t.message ?? `Paystack answered ${t.http}` });
+      return { ok: false, state: "failed", error: `Paystack refused it: ${t.message ?? t.http}. Nothing was sent.` };
+    }
+    return { ok: true, state: "sending", reference, note: "Paystack's answer was unclear. This is checked again in a few minutes." };
+  }
+  const st = transferState(t.data?.status);
+  await recordSend(db, reference, st, { transferCode: t.data?.transfer_code ?? null, recipientCode: recipient, fee: feeFrom(t.data), message: st === "otp" ? "Paystack is waiting for an OTP." : st === "failed" ? failureText(t.data) ?? t.message : null });
+  await lowBalanceCheck(db);
+  return { ok: st !== "failed", state: st, reference, resolvedName: resolved };
+}
+
 async function sweep(db: Db) {
   const out: Rec = { checked: [], auto: [] };
   const twoMin = new Date(Date.now() - 2 * 60e3).toISOString();
   const { data: open } = await db.from("agent_payout_transfers").select("reference").in("state", ["sending", "pending", "otp"]).lt("updated_at", twoMin).order("created_at").limit(20);
-  for (const t of (open ?? []) as Rec[]) {
+  const { data: openSends } = await db.from("paystack_sends").select("reference").in("state", ["sending", "pending", "otp"]).lt("updated_at", twoMin).order("created_at").limit(20);
+  for (const t of [...(open ?? []), ...(openSends ?? [])] as Rec[]) {
     try { out.checked.push({ reference: t.reference, ...(await verifyReference(db, t.reference)) }); } catch (e) { out.checked.push({ reference: t.reference, error: e instanceof Error ? e.message : String(e) }); }
   }
   const s = await settings(db);
@@ -292,6 +369,8 @@ Deno.serve(async (req) => {
     if (!master) return jsonResponse({ error: "Master admin only" }, { status: 403 });
     if (action === "status") return jsonResponse({ ok: true, balance: await balance(), settings: await settings(db) });
     if (action === "preview" && body.payoutId) return jsonResponse(await preview(db, String(body.payoutId)));
+    if (action === "send_preview") return jsonResponse(await sendPreview(db, body));
+    if (action === "send_money") return jsonResponse(await sendMoney(db, body, auth.user.id));
     if (action === "send" && body.payoutId) return jsonResponse(await sendPayout(db, String(body.payoutId), { by: auth.user.id, auto: false, confirmName: body.confirmName == null ? null : String(body.confirmName) }));
     // Paystack's OTP (17 Dec 2026: the account still asked for one). The code is typed by the owner on the admin page,
     // sent straight to Paystack, and never stored or logged.

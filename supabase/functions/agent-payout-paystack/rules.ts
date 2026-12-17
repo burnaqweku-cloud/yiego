@@ -71,3 +71,25 @@ export function failureText(data: Record<string, unknown> | null | undefined): s
   const text = [fromFailures, data?.gateway_response, data?.complete_message].find((v) => typeof v === "string" && v.trim());
   return text ? String(text).trim().slice(0, 200) : null;
 }
+
+/** A Ghana MoMo number as 0XXXXXXXXX, from 0…, 233…, +233… or 9 digits; null when it isn't one. */
+export function normalMomo(text: unknown): string | null {
+  const d = String(text ?? "").replace(/\D/g, "");
+  const local = d.startsWith("233") && d.length === 12 ? `0${d.slice(3)}` : d.length === 9 ? `0${d}` : d;
+  return /^0[2-5]\d{8}$/.test(local) ? local : null;
+}
+
+export const SEND_PURPOSES = ["supplier_topup", "expense", "to_bank", "to_bank2", "owner_withdrawal"] as const;
+export type SendPurpose = (typeof SEND_PURPOSES)[number];
+
+/** Why a "Send money" request can't go, or null. Amount in cedis, at most 2 decimals. */
+export function sendProblem(x: { number: string | null; network: unknown; amount: unknown; purpose: unknown; supplier: unknown; note: unknown }): string | null {
+  if (!x.number) return "Type a 10-digit MoMo number.";
+  if (!momoBank(String(x.network ?? ""))) return "Choose the network of the MoMo number.";
+  const a = Number(x.amount);
+  if (!Number.isFinite(a) || a <= 0 || Math.round(a * 100) !== Math.round(a * 100 * 1000) / 1000) return "Type the amount, like 50 or 50.50.";
+  if (!SEND_PURPOSES.includes(String(x.purpose) as SendPurpose)) return "Choose what the money is for.";
+  if (x.purpose === "supplier_topup" && !String(x.supplier ?? "").trim()) return "Choose the supplier.";
+  if ((x.purpose === "expense" || x.purpose === "owner_withdrawal") && String(x.note ?? "").trim().length < 3) return "Add a short note saying what it was for.";
+  return null;
+}
