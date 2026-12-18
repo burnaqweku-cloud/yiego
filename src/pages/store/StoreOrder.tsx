@@ -8,6 +8,8 @@ import StorePage from "@/components/store/StorePage";
 import { useStore, waLink } from "@/components/store/StoreShell";
 import { supabase } from "@/integrations/supabase/client";
 import { formatGHS } from "@/lib/format";
+import { useAuth } from "@/store/auth-context";
+import FixNumberBox from "@/components/orders/FixNumberBox";
 import { trackTikTokPayment } from "@/lib/tiktokPixel";
 import { trackMetaPayment } from "@/lib/metaPixel";
 
@@ -18,10 +20,10 @@ const phoneStatus = (st?: string) => st === "completed" ? "Delivered" : st === "
 
 /* Payment result and order tracking, inside the agent's store.
    /s/:slug/success?reference=AG-…  (after Paystack)   /s/:slug/track?reference=AG-… */
-interface Tracked { reference: string; recipient?: string; product?: string; network?: string; amount?: number; paymentStatus?: string; deliveryStatus?: string; statusMessage?: string }
+interface Tracked { reference: string; recipient?: string; product?: string; network?: string; amount?: number; paymentStatus?: string; deliveryStatus?: string; statusMessage?: string; fix?: { enteredNetwork: string | null; wantedNetwork: string | null; identity: "account" | "email" } | null }
 
 export default function StoreOrder() {
-  const store = useStore(); const { pathname } = useLocation(); const [params] = useSearchParams();
+  const store = useStore(); const { pathname } = useLocation(); const [params] = useSearchParams(); const { isAuthenticated } = useAuth(); const [tick, setTick] = useState(0);
   const isSuccess = pathname.endsWith("/success");
   const [reference, setReference] = useState(params.get("reference") ?? "");
   const [input, setInput] = useState(params.get("reference") ?? "");
@@ -49,7 +51,7 @@ export default function StoreOrder() {
       if (res.ok && payload?.data) { setOrder(payload.data as Tracked); setPhase("ok"); } else setPhase("missing");
     })();
     return () => { cancelled = true; };
-  }, [reference, isSuccess]);
+  }, [reference, isSuccess, tick]);
 
   useEffect(() => {
     if (!isSuccess || phase !== "ok" || order?.paymentStatus !== "succeeded") return;
@@ -96,7 +98,7 @@ export default function StoreOrder() {
             {[["Order ID", order.reference], ["Bundle", `${order.network ?? ""} ${order.product?.replace(/^.*?—\s*/, "") ?? ""}`.trim()], ["Recipient", order.recipient ?? "—"], ["Amount", order.amount != null ? formatGHS(Number(order.amount)) : "—"]].map(([l, v], i) => <div key={l} className={`flex items-center justify-between gap-4 px-3.5 py-2.5 ${i ? "border-t border-white/[0.06]" : ""}`}><span className="text-faint-foreground">{l}</span><span className={`font-semibold text-foreground ${l === "Order ID" ? "font-mono" : ""}`}>{v}</span></div>)}
           </div>
           {st === "waiting_for_payment" && <UnpaidOrderActions key={order.reference} reference={order.reference} onCancelled={() => { setOrder({ ...order, deliveryStatus: "cancelled", statusMessage: "Order cancelled. You can place a new order for this number." }); }} />}
-          {st === "wrong_network" && <Link to={`/track-order?reference=${encodeURIComponent(order.reference)}`} className="mx-auto mt-3 block max-w-sm rounded-2xl border border-amber/40 bg-amber/10 px-4 py-3 text-left text-[12.5px] leading-5 text-foreground"><b>This number isn't on the network you chose.</b> Tap here to enter the correct number and we'll send your bundle straight away.</Link>}
+          {st === "wrong_network" && order.fix && <div className="mx-auto mt-3 max-w-sm"><FixNumberBox reference={order.reference} recipient={order.recipient ?? ""} network={order.fix.wantedNetwork ?? order.network ?? null} identity={order.fix.identity} signedIn={isAuthenticated} onFixed={() => setTick((t) => t + 1)} /></div>}
           {isSuccess && <p className="mt-3 text-[11.5px] text-faint-foreground">Keep your Order ID — it's how you check this order any time. We've emailed it to you too.</p>}
           <div className="mx-auto mt-5 grid max-w-sm gap-2 sm:grid-cols-2">
             <Link to={`${storeBase(store.slug)}`} className="onyx-btn-primary py-2.5 text-center text-[13.5px]"><ShoppingBag size={15} className="mr-1 inline" />Buy more data</Link>

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, Clock3, Copy, Download, Info, MessageCircle, Search, ShieldAlert, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock3, Copy, Download, Info, Link2, MessageCircle, Search, ShieldAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatGHS } from "@/lib/format";
 import { type AgentOrder, useAgent } from "@/components/agent/AgentShell";
 import { stageOf, toneClass } from "@/components/agent/orderStage";
 import { useLiveSpeeds } from "@/hooks/useLatestDelivery";
 import { csvText } from "@/lib/csv";
+import { agentFixKind } from "@/lib/fixNumber";
+import { useAuth } from "@/store/auth-context";
+import FixNumberBox from "@/components/orders/FixNumberBox";
 
 /* The agent's orders: every paid order placed in their store, newest first.
    Period and stage filters, network chips, search, grouped by day, 20 at a time,
@@ -37,7 +40,8 @@ const timeOf = (d: string) => new Date(d).toLocaleTimeString("en-GB", { hour: "2
 const waLink = (phone: string) => `https://wa.me/233${phone.replace(/\D/g, "").replace(/^0/, "")}`;
 
 export default function AgentOrders() {
-  const { orders } = useAgent();
+  const { orders, storeUrl, reload } = useAgent();
+  const { user } = useAuth();
   const speeds = useLiveSpeeds();
   const [period, setPeriod] = useState<Period>("all");
   const [stage, setStage] = useState<Stage>("all");
@@ -128,7 +132,7 @@ export default function AgentOrders() {
               <p className="px-1 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-faint-foreground">{g.label} <span className="font-normal normal-case tracking-normal">· {g.items.length} order{g.items.length === 1 ? "" : "s"}</span></p>
               <ul className="divide-y divide-white/[0.06]">
                 {g.items.map((o) => {
-                  const st = stageOf(o, speeds[o.networks?.name ?? ""]); const isOpen = open === o.order_reference;
+                  const st = stageOf(o, speeds[o.networks?.name ?? ""]); const isOpen = open === o.order_reference; const fixKind = agentFixKind(o, user?.id);
                   return (
                     <li key={o.order_reference}>
                       <button type="button" onClick={() => setOpen(isOpen ? null : o.order_reference)} aria-expanded={isOpen} className="flex w-full items-center gap-3 py-2.5 text-left">
@@ -151,9 +155,17 @@ export default function AgentOrders() {
                             <div><p className="text-[11px] text-faint-foreground">Customer paid</p><p className="text-foreground">{formatGHS(Number(o.amount))}</p></div>
                             <div><p className="text-[11px] text-faint-foreground">Your profit</p><p className="text-primary-glow">{formatGHS(Number(o.agent_margin ?? 0))}{o.status !== "delivered" && stageId(o) !== "issue" ? <span className="text-faint-foreground"> · pending</span> : ""}</p></div>
                           </div>
-                          {st.note && <p className="mt-2.5 flex items-start gap-1.5 text-[12px] leading-5 text-muted-foreground"><Info size={13} className={`mt-0.5 shrink-0 ${toneClass(st.tone)}`} />{st.note}</p>}
+                          {st.note && !fixKind && <p className="mt-2.5 flex items-start gap-1.5 text-[12px] leading-5 text-muted-foreground"><Info size={13} className={`mt-0.5 shrink-0 ${toneClass(st.tone)}`} />{st.note}</p>}
+                          {fixKind === "own" && <div className="mt-2.5"><FixNumberBox reference={o.order_reference} recipient={o.recipient_phone} network={o.networks?.name ?? null} identity="account" signedIn={!!user} onFixed={() => void reload()} /></div>}
+                          {fixKind === "customer" && (
+                            <div className="mt-2.5 rounded-2xl border border-amber/40 bg-amber/10 p-3.5">
+                              <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-amber"><ShieldAlert size={14} />Wrong number</p>
+                              <p className="mt-1.5 text-[13px] leading-5 text-foreground">Your customer typed <b>{o.recipient_phone}</b>, which isn't on {o.networks?.name ?? "the network bought"}, so nothing was sent. Only your customer can change the number. Send them this link to put the right one.</p>
+                              <button type="button" onClick={() => void copy(`${storeUrl}/track?reference=${o.order_reference}`, "Link")} className="mt-2.5 flex items-center gap-1.5 rounded-full border border-white/[0.1] px-3 py-1.5 text-[12px] text-foreground"><Link2 size={13} />Copy link for your customer</button>
+                            </div>
+                          )}
                           <div className="mt-2.5 flex flex-wrap gap-2">
-                            <a href={waLink(o.recipient_phone)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-full border border-white/[0.1] px-3 py-1.5 text-[12px] text-foreground"><MessageCircle size={13} />WhatsApp customer</a>
+                            {!fixKind && <a href={waLink(o.recipient_phone)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-full border border-white/[0.1] px-3 py-1.5 text-[12px] text-foreground"><MessageCircle size={13} />WhatsApp customer</a>}
                             <button type="button" onClick={() => void copy(o.recipient_phone, "Number")} className="flex items-center gap-1.5 rounded-full border border-white/[0.1] px-3 py-1.5 text-[12px] text-foreground"><Copy size={13} />Copy number</button>
                           </div>
                         </div>
