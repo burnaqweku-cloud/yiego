@@ -1,8 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
 
-/* Moolre (5 Dec 2026): some signed-in accounts pay online through Moolre instead of the usual checkout
-   (site_settings 'moolre': admin accounts only while it is being tested). The database decides
-   (phase1.my_moolre_checkout); moolre-pay checks the same rule again. Any error here means the usual checkout. */
+/* Moolre (5 Dec 2026): signed-in buyers' online payments go to moolre-pay instead of the usual checkout when the
+   database says so (phase1.my_moolre_checkout: site_settings 'moolre' everyone, or "split" since 20 Dec 2026). In
+   split mode moolre-pay, which knows the amount, hands a payment under the split amount straight to the usual checkout
+   with the buyer's own sign-in. Any error here means the usual checkout. */
 
 type Rpc = { schema: (s: string) => { rpc: (name: string) => PromiseLike<{ data: unknown; error: unknown }> } };
 let choice: { user: string; at: number; on: boolean } | null = null;

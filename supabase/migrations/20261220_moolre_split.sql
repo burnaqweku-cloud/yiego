@@ -21,19 +21,16 @@ $$;
 revoke all on function phase1.moolre_on_for(uuid, numeric) from public, anon, authenticated;
 grant execute on function phase1.moolre_on_for(uuid, numeric) to service_role;
 
--- Older copies of the site ask this without an amount: in 'split' mode it says no, so they use the usual checkout.
+-- The site asks this (without an amount: for an order it only has the reference) before sending a signed-in buyer's
+-- payment to moolre-pay. In 'split' mode it says yes, and moolre-pay, which knows the amount, keeps a payment under
+-- split_from on the usual checkout (passOn with the buyer's own sign-in). Old copies of the site behave the same.
 create or replace function phase1.my_moolre_checkout()
 returns boolean language sql stable security definer set search_path = '' as $$
-  select auth.uid() is not null and phase1.moolre_on_for(auth.uid(), null)
+  select auth.uid() is not null and (
+    coalesce((select value->>'mode' from phase1.site_settings where key = 'moolre'), 'off') = 'split'
+    or phase1.moolre_on_for(auth.uid(), null))
 $$;
-
--- The site asks with the amount the buyer is about to pay (our price + 4%).
-create or replace function phase1.my_moolre_checkout_for(p_amount numeric)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select auth.uid() is not null and phase1.moolre_on_for(auth.uid(), p_amount)
-$$;
-revoke all on function phase1.my_moolre_checkout_for(numeric) from public, anon;
-grant execute on function phase1.my_moolre_checkout_for(numeric) to authenticated, service_role;
+drop function if exists phase1.my_moolre_checkout_for(numeric);
 
 create or replace function phase1.admin_moolre_mode()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
