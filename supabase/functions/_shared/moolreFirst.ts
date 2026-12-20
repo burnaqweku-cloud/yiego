@@ -7,7 +7,7 @@ import { createMoolreLink } from "./moolre.ts";
 
 export async function moolreFirst(input: { payerUserId: string | null; amount: number; reference: string; email: string; redirect?: string }): Promise<string | null> {
   try {
-    const { data: on } = await createSupabaseAdmin().rpc("moolre_on_for", { p_user: input.payerUserId });
+    const { data: on } = await createSupabaseAdmin().rpc("moolre_on_for", { p_user: input.payerUserId, p_amount: input.amount });
     if (on !== true) return null;
     const callback = `${(Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "")}/functions/v1/moolre-webhook`;
     const r = await createMoolreLink({ amount: input.amount, reference: input.reference, email: input.email || "stores@datayego.com", redirect: input.redirect, callback });

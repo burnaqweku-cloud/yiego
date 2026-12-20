@@ -332,7 +332,7 @@ Deno.serve(async (req) => {
       if (error || !o) return json({ error: friendly(error?.message, "We couldn't start this order. Please try again.") }, 400);
       const back = `${/^https:\/\/[a-z0-9.-]+$/i.test(String(o.site ?? "")) ? o.site : SITE}/services/order/${o.token}`;
       // Moolre first when its switch is on for this buyer; the order is marked 'moolre' before the link exists, so the payment is booked to Moolre.
-      if (await moolreOn(db, userId)) {
+      if (await moolreOn(db, userId, Number(o.total))) {
         const { error: marked } = await db.from("service_orders").update({ payment_method: "moolre" }).eq("id", o.id).is("paid_at", null);
         const link = marked ? null : await moolreLink(db, { amount: Number(o.total), reference: o.pay_reference, email: userEmail ?? (o.email || "stores@datayego.com"), redirect: back });
         if (link) return json({ status: "success", data: { authorizationUrl: link, token: o.token, reference: o.reference, total: o.total } });

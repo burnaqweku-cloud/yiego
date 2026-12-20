@@ -82,7 +82,8 @@ async function tryMoolre(supabase: Db, input: { payerUserId: string | null | und
   const m = input.metadata ?? {};
   if (!["guest_data_purchase", "wallet_deposit", "agent_subscription"].includes(String(m.purpose ?? ""))) return null;
   try {
-    const { data: on } = await supabase.rpc("moolre_on_for", { p_user: input.payerUserId ?? null });
+    // p_amount: the amount about to be charged (our price + 4%), for the "Split" mode (20 Dec 2026).
+    const { data: on } = await supabase.rpc("moolre_on_for", { p_user: input.payerUserId ?? null, p_amount: input.amount });
     if (on !== true) return null;
     const redirect = input.callbackUrl ? `${input.callbackUrl}${input.callbackUrl.includes("?") ? "&" : "?"}gw=moolre&pay=${encodeURIComponent(input.reference)}` : undefined;
     const r = await createMoolreLink({ amount: input.amount, reference: input.reference, email: input.email || "stores@datayego.com", redirect, callback: webhookUrl("moolre") });

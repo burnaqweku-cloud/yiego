@@ -22,9 +22,10 @@ async function post(k: Keys, path: string, body: Record<string, unknown>) {
   return { ok: res.ok, payload: await res.json().catch(() => null) };
 }
 
-/** Is Moolre taking this buyer's payments? The same switch as every other checkout (site_settings 'moolre'). */
-export async function moolreOn(db: Db, userId: string | null): Promise<boolean> {
-  const { data } = await db.rpc("moolre_on_for", { p_user: userId });
+/** Is Moolre taking this payment? The same switch as every other checkout (site_settings 'moolre'); in "Split" mode
+ *  it depends on the amount the buyer is about to pay (20 Dec 2026). */
+export async function moolreOn(db: Db, userId: string | null, amount: number): Promise<boolean> {
+  const { data } = await db.rpc("moolre_on_for", { p_user: userId, p_amount: amount });
   return data === true;
 }
 

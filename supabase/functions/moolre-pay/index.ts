@@ -1,5 +1,5 @@
-/* Starts a payment through Moolre, for the people phase1.moolre_on_for() lets through (site_settings 'moolre':
-   off | master | admins | everyone; the site asks phase1.my_moolre_checkout() before choosing this function).
+/* Starts a payment through Moolre, for the payments phase1.moolre_on_for() lets through (site_settings 'moolre':
+   off | split (by amount, 20 Dec 2026) | master | admins | everyone; the site asks phase1.my_moolre_checkout() before choosing this function).
      { action: "order", orderReference }   pay a signed-in buyer's prepared data order (as order-payment-action pay_paystack)
      { action: "deposit", amount }         wallet top-up (as create-wallet-deposit)
      { action: "status", reference }       the payer's own Moolre payment: asks Moolre and settles it if it was paid
@@ -72,11 +72,11 @@ Deno.serve(async (req) => {
     if (action !== "order" && action !== "deposit") return jsonResponse({ error: "Unsupported action" }, { status: 400 });
     const unavailable = await maintenanceError(supabase, user.id, token);
     if (unavailable) return jsonResponse({ error: unavailable, code: "maintenance_active" }, { status: 503 });
-    const { data: allowed } = await supabase.rpc("moolre_on_for", { p_user: user.id });
+    // "Split" mode (20 Dec 2026) decides by the amount, so each branch asks once it knows what it will charge.
+    const moolreTakes = async (charge: number) => (await supabase.rpc("moolre_on_for", { p_user: user.id, p_amount: charge })).data === true;
     const usual = () => action === "order"
       ? passOn("order-payment-action", token, { action: "pay_paystack", orderReference: body.orderReference })
       : passOn("create-wallet-deposit", token, { amount: body.amount });
-    if (allowed !== true) return await usual();
     /** A store's own address (phase1.store_address), as https://…, or null. */
     const storeHome = async (agentId: string): Promise<string | null> => {
       const { data: addr } = await supabase.rpc("store_address", { p_agent: agentId });
@@ -98,6 +98,7 @@ Deno.serve(async (req) => {
       const baseAmount = Number(order.amount);
       const feeAmount = paystackFee(baseAmount);
       const chargeAmount = paystackTotal(baseAmount);
+      if (!(await moolreTakes(chargeAmount))) return await usual();
       const reference = newRef("YGMO");
       // Back to where they bought: an agent's own buy to the dashboard, a store buyer to the store, everyone else to us.
       let redirect = `${SITE()}/payment/success?reference=${encodeURIComponent(orderReference)}&type=order&gw=moolre&pay=${encodeURIComponent(reference)}`;
@@ -122,6 +123,7 @@ Deno.serve(async (req) => {
     // Wallet top-up: the wallet is credited the amount asked for; the 4% fee is paid on top.
     const amount = Math.round(Number(body.amount) * 100) / 100;
     if (!Number.isFinite(amount) || amount < 1) return jsonResponse({ error: "Deposit amount must be at least GH₵1" }, { status: 400 });
+    if (!(await moolreTakes(paystackTotal(amount)))) return await usual();
     const { data: wallet } = await supabase.from("wallets").select("id").eq("user_id", user.id).maybeSingle();
     if (!wallet) return jsonResponse({ error: "Wallet not found" }, { status: 404 });
     const reference = newRef("YGDEPMO");
