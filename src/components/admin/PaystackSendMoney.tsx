@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Send, XCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowLeft, History, Send, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { Field, Panel, Pill, Row, Rows, inputCls } from "@/components/admin/ui";
+import { Field, InlineAction, Panel, Pill, Row, Rows, inputCls } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import Modal from "@/components/ui/modal";
 import { supabase } from "@/integrations/supabase/client";
 import { adminDatabase, formatAdminDate } from "@/lib/admin-data";
 import { formatGHS } from "@/lib/format";
-import { momoNumber, purposeLabel, SEND_NETWORKS, SEND_PURPOSES, SEND_STATE, sendFormProblem, type SendForm, type SendState } from "@/lib/paystackSends";
+import { momoNumber, purposeLabel, SEND_NETWORKS, SEND_PURPOSES, SEND_STATE, SENT_HISTORY_PATH, SENT_PREVIEW, sendFormProblem, type SendForm, type SendState } from "@/lib/paystackSends";
 
 /* Send money from the Paystack balance to any MoMo number (17 Dec 2026, owner). Edge function agent-payout-paystack
    (send_preview, send_money; master admin with the two-step sign-in) does the sending; phase1.admin_paystack_sends lists
@@ -103,18 +104,20 @@ export function SendMoneyModal({ open, balance, onClose, onDone }: { open: boole
 
 interface SentRow { id: string; momo_number: string; momo_network: string; amount: number; purpose: string; supplier_name: string | null; note: string | null; resolved_name: string | null; state: SendState; message: string | null; created_at: string }
 
+/** The latest few sends; the rest are on the History page (22 Dec 2026, owner: the list kept growing). */
 export function SentByYou({ refreshKey }: { refreshKey: number }) {
   const [rows, setRows] = useState<SentRow[] | null>(null);
   const load = useCallback(async () => {
-    const { data, error } = await db().rpc("admin_paystack_sends", {});
+    const { data, error } = await db().rpc("admin_paystack_sends", { p_limit: SENT_PREVIEW + 1 });
     if (!error) setRows((data ?? []) as SentRow[]);
   }, []);
   useEffect(() => { void load(); }, [load, refreshKey]);
   if (!rows || !rows.length) return null;
-  return <Panel title="Sent by you" icon={Send} note="money sent from the Paystack balance">
-    <Rows empty="Nothing sent yet.">{rows.map((r) => { const st = SEND_STATE[r.state] ?? SEND_STATE.pending; return (
+  return <Panel title="Sent by you" icon={Send} note="money sent from the Paystack balance" action={<InlineAction to={SENT_HISTORY_PATH}>History</InlineAction>}>
+    <Rows empty="Nothing sent yet.">{rows.slice(0, SENT_PREVIEW).map((r) => { const st = SEND_STATE[r.state] ?? SEND_STATE.pending; return (
       <Row key={r.id} primary={<>{r.resolved_name ?? r.momo_number} <Pill tone={st.tone}>{st.label}</Pill></>}
         secondary={`${purposeLabel(r.purpose)}${r.supplier_name ? ` · ${r.supplier_name}` : ""}${r.note ? ` · ${r.note}` : ""} · ${r.momo_number} · ${formatAdminDate(r.created_at)}${r.state === "failed" && r.message ? ` · ${r.message}` : ""}`}
         right={formatGHS(Number(r.amount))} tone={r.state === "failed" || r.state === "reversed" ? "bad" : "default"} />); })}</Rows>
+    {rows.length > SENT_PREVIEW && <Link to={SENT_HISTORY_PATH} className="mt-1 flex items-center justify-center gap-1 rounded-full border border-white/[0.1] py-2 text-[12px] font-semibold text-foreground hover:bg-white/[0.03]"><History size={13} />See all money sent</Link>}
   </Panel>;
 }
