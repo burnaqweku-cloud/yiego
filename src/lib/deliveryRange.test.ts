@@ -24,8 +24,8 @@ describe("deliveryRange: last delivered order to the longest wait", () => {
   it("ignores the middle figure", () => expect(deliveryRange("MTN", speed(387.1, { median_minutes: 5 }), last(260))?.text).toBe("4 hr 20 min to 6 hr 27 min"));
   it("nobody waiting: the last delivered alone", () => expect(deliveryRange("MTN", speed(), last(250))?.text).toBe("about 4 hr 10 min"));
   it("no delivery to read: the longest wait alone", () => expect(deliveryRange("MTN", speed(387.1), undefined)?.text).toBe("about 6 hr 27 min"));
-  it("not slow when both are 30 minutes or less", () => expect(deliveryRange("MTN", speed(25), last(12))).toBeNull());
-  it("slow when either is over 30 minutes", () => expect(deliveryRange("MTN", speed(95), last(12))?.text).toBe("12 min to 1 hr 35 min"));
+  it("not slow when both are 2 hours or less (green up to 2 hours, owner 23 Dec 2026)", () => expect(deliveryRange("MTN", speed(115), last(40))).toBeNull());
+  it("slow when either is over 2 hours", () => expect(deliveryRange("MTN", speed(135), last(12))?.text).toBe("12 min to 2 hr 15 min"));
   it("nothing while paused or before anything is measured", () => {
     expect(deliveryRange("MTN", undefined, last(260))).toBeNull();
     expect(deliveryRange("MTN", speed(364, { paused: true }), last(260))).toBeNull();

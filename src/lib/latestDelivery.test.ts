@@ -44,15 +44,17 @@ describe("whether the delivery is shown", () => {
   });
 
   it("steps aside when the network is slow or paused right now", () => {
-    expect(deliveryToShow(all, "MTN", { ...quick, median_minutes: 31 })).toBeNull();
-    expect(deliveryToShow(all, "MTN", { ...quick, median_minutes: 95, at_least: true })).toBeNull();
+    expect(deliveryToShow(all, "MTN", { ...quick, median_minutes: 121 })).toBeNull();
+    expect(deliveryToShow(all, "MTN", { ...quick, median_minutes: 125, at_least: true })).toBeNull();
+    expect(deliveryToShow(all, "MTN", { ...quick, median_minutes: 95 })).not.toBeNull(); // green up to 2 hours (owner, 23 Dec 2026)
     expect(deliveryToShow(all, "MTN", { ...quiet, paused: true })).toBeNull();
   });
 
   it("never shows off a slow delivery", () => {
-    const slow = readLatest({ MTN: row({ paid_at: "2026-11-14T12:49:00+00:00", delivered_at: "2026-11-14T13:20:01+00:00" }) });
+    const slow = readLatest({ MTN: row({ paid_at: "2026-11-14T11:19:00+00:00", delivered_at: "2026-11-14T13:20:01+00:00" }) });
     expect(deliveryToShow(slow, "MTN", quick)).toBeNull();
-    const edge = readLatest({ MTN: row({ paid_at: "2026-11-14T12:50:07.4+00:00" }) });
+    expect(deliveryToShow(readLatest({ MTN: row({ paid_at: "2026-11-14T12:30:07.4+00:00" }) }), "MTN", quick)).not.toBeNull(); // 50 minutes: still green
+    const edge = readLatest({ MTN: row({ paid_at: "2026-11-14T11:20:07.4+00:00" }) });
     expect((edge.MTN.deliveredAt - edge.MTN.paidAt) / 60_000).toBe(MAX_MINUTES);
     expect(deliveryToShow(edge, "MTN", quick)).not.toBeNull();
   });
@@ -68,7 +70,7 @@ describe("whether the delivery is shown", () => {
 });
 
 describe("the owner's switch (Admin → Status)", () => {
-  const slow = readLatest({ MTN: row({ paid_at: "2026-11-14T12:00:00+00:00" }) });
+  const slow = readLatest({ MTN: row({ paid_at: "2026-11-14T10:00:00+00:00" }) });
   it("is off unless the server plainly says it is on", () => {
     expect(readFeed({ MTN: row() }).always).toBe(false);
     expect(readFeed({ MTN: row(), _rule: { always: "true" } }).always).toBe(false);
@@ -89,7 +91,7 @@ describe("the owner's switch (Admin → Status)", () => {
   it("on: shows a slow delivery, and shows it while the network is slow", () => {
     expect(deliveryToShow(slow, "MTN", quick)).toBeNull();
     expect(deliveryToShow(slow, "MTN", quick, true)?.gb).toBe(1);
-    expect(deliveryToShow(slow, "MTN", { ...quick, median_minutes: 95, at_least: true }, true)).not.toBeNull();
+    expect(deliveryToShow(slow, "MTN", { ...quick, median_minutes: 125, at_least: true }, true)).not.toBeNull();
   });
   it("on: still needs a recent delivery, a known speed and an open network", () => {
     expect(deliveryToShow(readLatest({ MTN: row({ age_seconds: FRESH_HOURS * 3600 + 1 }) }), "MTN", quick, true)).toBeNull();
@@ -155,7 +157,7 @@ describe("every count follows the latest delivery while its card is on show (own
   });
 
   it("leaves a network alone when its card is not on show", () => {
-    const slowHour: NetworkSpeed = { window: "1h", sample: 6, median_minutes: 48 };
+    const slowHour: NetworkSpeed = { window: "1h", sample: 6, median_minutes: 130 };
     expect(withLatest({ MTN: slowHour }, { all: three, always: false, speedOn: true }).MTN).toEqual(slowHour);   // slow: the card steps aside
     expect(withLatest({ MTN: hour }, { all: {}, always: false, speedOn: true }).MTN).toEqual(hour);              // nothing delivered to show
     const paused: NetworkSpeed = { ...hour, paused: true };

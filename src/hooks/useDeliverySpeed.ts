@@ -47,12 +47,16 @@ export function speedPhrase(s: NetworkSpeed | undefined): string | null {
   if (s.at_least) return `over ${core}`;
   return m < 1 ? core : `about ${core}`;
 }
-/** Wording + tone for the pill. Slow (over 30 min) shows amber so delays are visible, not hidden in a number. */
+/** Green up to two hours (owner, 23 Dec 2026: "green when order is within an hour or even like 2 hours, because it's
+    still fair for a website selling data"); before that day amber started at 30 minutes. The one line every speed
+    screen uses: the pill, the latest-delivery card, the slow range and the admin "Last delivered" card. */
+export const SLOW_AFTER_MINUTES = 120;
+/** Wording + tone for the pill. Slow (over SLOW_AFTER_MINUTES) shows amber so delays are visible, not hidden in a number. */
 export function speedPill(s: NetworkSpeed | undefined, network = "MTN"): { text: string; slow: boolean; paused?: boolean } | null {
   if (!s) return null;
   if (s.paused) return { text: `${network} not taking orders right now · check back later`, slow: false, paused: true };
   if (s.window === "none" || s.sample === 0) return { text: `${network} delivering fast`, slow: false };
   const label = speedLabel(s); if (!label) return null;
-  const slow = s.median_minutes > 30;
+  const slow = s.median_minutes > SLOW_AFTER_MINUTES;
   return { text: `${network} delivering in ${label}`, slow };
 }

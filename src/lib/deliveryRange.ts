@@ -1,4 +1,4 @@
-import { speedPill, type NetworkSpeed } from "@/hooks/useDeliverySpeed";
+import { SLOW_AFTER_MINUTES, speedPill, type NetworkSpeed } from "@/hooks/useDeliverySpeed";
 import type { LatestDelivery } from "@/lib/latestDelivery";
 
 /* Slow delivery as a range (owner, 19 Nov 2026). When the latest-delivery card is not shown, the shop says how long
@@ -7,12 +7,12 @@ import type { LatestDelivery } from "@/lib/latestDelivery";
    far beyond the rest is left out there). The middle figure is not used. Smaller first: when deliveries restart the
    oldest orders land first, so the last delivered can be the longer one. Hours and minutes to the minute ("11 hr 18 min
    to 11 hr 36 min", owner 19 Nov 2026 20:22: "11.3 hours" read as 11 hours 30, but it is 11 hours 18; this replaced
-   the one-decimal hours of earlier that day); whole hours "4 hours"; under an hour in minutes. Slow means either figure is over 30 minutes; with neither, nothing is shown.
+   the one-decimal hours of earlier that day); whole hours "4 hours"; under an hour in minutes. Slow means either figure is over SLOW_AFTER_MINUTES (two hours since 23 Dec 2026; 30 minutes before); with neither, nothing is shown.
    No totals, no word about refunds or orders failing. */
 
 export interface DeliveryRange { network: string; from: string; to: string; text: string }
 
-export const SLOW_MINUTES = 30;
+export const SLOW_MINUTES = SLOW_AFTER_MINUTES;
 
 /** "40 min", "4 hours", "1 hour", "11 hr 18 min": to the minute, never a decimal. */
 export function durationLabel(minutes: number): string {

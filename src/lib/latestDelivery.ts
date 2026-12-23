@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { cached } from "@/lib/requestCache";
-import { speedPhrase, speedPill, type NetworkSpeed } from "@/hooks/useDeliverySpeed";
+import { SLOW_AFTER_MINUTES, speedPhrase, speedPill, type NetworkSpeed } from "@/hooks/useDeliverySpeed";
 
 /* The latest order that arrived, per network, shown to every visitor above the bundles: when it was paid, when it
    landed, and how long that took. It is one real order read from the records (phase1.public_latest_delivery), with the
@@ -16,8 +16,8 @@ import { speedPhrase, speedPill, type NetworkSpeed } from "@/hooks/useDeliverySp
    the card says how long the last order took, its size and its two times. A "phone" from the server is ignored. */
 export interface LatestDelivery { network: string; gb: number; paidAt: number; deliveredAt: number; ageSeconds: number }
 
-/** Slower than this is not a delivery to show off: it is the same line the speed pill turns amber at. */
-export const MAX_MINUTES = 30;
+/** Slower than this is not a delivery to show off: the same line the speed pill turns amber at (2 hours since 23 Dec 2026). */
+export const MAX_MINUTES = SLOW_AFTER_MINUTES;
 /** Older than this and "latest" no longer says anything about today. */
 export const FRESH_HOURS = 6;
 

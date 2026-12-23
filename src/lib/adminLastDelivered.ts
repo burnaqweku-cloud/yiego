@@ -1,5 +1,6 @@
 /* The last delivered order at the top of Admin → Orders (owner, 23 Nov 2026), from phase1.admin_last_delivered():
    one per network, the same choice of order as the public latest-delivery card, with the admin's details. */
+import { SLOW_AFTER_MINUTES } from "@/hooks/useDeliverySpeed";
 
 export interface LastDelivered { network: string; id: string; reference: string; gb: number; phone: string; paidAt: number; deliveredAt: number; supplier: string | null; store: string | null; api: boolean; amount: number }
 
@@ -18,8 +19,8 @@ export function readLastDelivered(raw: unknown): Record<string, LastDelivered> {
   return out;
 }
 
-/** Slower than the 30 minutes the public card allows. */
-export const tookSlow = (d: Pick<LastDelivered, "paidAt" | "deliveredAt">) => d.deliveredAt - d.paidAt > 30 * 60_000;
+/** Slower than the public card allows (SLOW_AFTER_MINUTES). */
+export const tookSlow = (d: Pick<LastDelivered, "paidAt" | "deliveredAt">) => d.deliveredAt - d.paidAt > SLOW_AFTER_MINUTES * 60_000;
 
 /** "just now", "4 min ago", "1 hr 5 min ago", "Yesterday 9:12 pm" (Ghana time). */
 export function deliveredAgo(at: number, now: number = Date.now()) {
