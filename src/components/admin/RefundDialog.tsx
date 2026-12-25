@@ -5,6 +5,9 @@ import Modal from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { formatGHS } from "@/lib/format";
+import { formatAdminDate } from "@/lib/admin-data";
+import MoolreMomoRefund from "@/components/admin/MoolreRefund";
+import { readMoolreQuote, type MoolreQuote } from "@/lib/moolreQuote";
 import type { RefundQuote } from "../../../supabase/functions/_shared/refundPolicy";
 
 type Preview = { quote: RefundQuote; alternative: RefundQuote | null; reducedEnabled: boolean; blockedReason: string | null; channelBlockedReason?: string | null;
@@ -29,6 +32,15 @@ export default function RefundDialog({ reference, manual = false, fullOnly = fal
   const [accepted, setAccepted] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
   const [transferReference, setTransferReference] = useState("");
+  // Moolre-paid orders (25 Dec 2026, owner): refund to their MoMo from the Moolre wallet, or to their wallet.
+  const [mq, setMq] = useState<MoolreQuote | null | undefined>(manual ? null : undefined);
+  const [to, setTo] = useState<"momo" | "wallet">("momo");
+  useEffect(() => {
+    if (manual) return;
+    let active = true;
+    void readMoolreQuote(reference).then((r) => { if (active) setMq(r); });
+    return () => { active = false; };
+  }, [reference, manual]);
   useEffect(() => {
     let active = true;
     void supabase.functions.invoke<Preview & { error?: string }>("refund-policy", { body: { action: "quote", orderReference: reference } }).then(async ({ data, error: err }) => {
@@ -66,7 +78,18 @@ export default function RefundDialog({ reference, manual = false, fullOnly = fal
   return <Modal open onClose={() => { if (!busy) onClose(); }} label="Refund quote">
     <div className="max-h-[88vh] space-y-4 overflow-y-auto p-5">
       <header className="flex items-start justify-between gap-3"><div><h2 className="font-display text-lg font-semibold text-foreground">{manual ? "Record full manual refund" : "Refund customer"}</h2><p className="font-mono text-sm text-muted-foreground">{reference}</p></div><Button size="icon" variant="quiet" aria-label="Close refund" onClick={onClose} disabled={busy}><X /></Button></header>
-      {!preview && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="animate-spin" size={16} />Checking payment and supplier history…</p>}
+      {mq && <>
+        <p className="text-[12.5px] text-muted-foreground">Paid <b className="text-foreground">{formatGHS(mq.paid)}</b> with Moolre{mq.paid_at ? ` on ${formatAdminDate(mq.paid_at)}` : ""}</p>
+        <div className="space-y-2 text-sm"><span>Send the refund</span><div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={() => setTo("momo")} className={`flex-1 rounded-xl border px-3 py-2 text-[12.5px] ${to === "momo" ? "border-primary/40 bg-primary/[0.1] font-semibold text-foreground" : "border-white/10 text-muted-foreground"}`}>To their MoMo</button>
+          <button type="button" disabled={busy || !mq.has_account} onClick={() => setTo("wallet")} className={`flex-1 rounded-xl border px-3 py-2 text-[12.5px] disabled:opacity-50 ${to === "wallet" ? "border-primary/40 bg-primary/[0.1] font-semibold text-foreground" : "border-white/10 text-muted-foreground"}`}>To their wallet{!mq.has_account && <span className="block text-[10.5px] font-normal">no account</span>}</button>
+        </div></div>
+      </>}
+      {mq && to === "momo" ? <>
+        {!fullOnly && <label className="block space-y-2 text-sm"><span>Refund reason (optional)</span><textarea className="onyx-field" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} disabled={busy} /></label>}
+        <MoolreMomoRefund reference={reference} first={mq} reason={reason} onClose={onClose} onDone={onDone} onBusy={setBusy} />
+      </> : <>
+      {(!preview || mq === undefined) && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="animate-spin" size={16} />Checking payment and supplier history…</p>}
       {preview?.quote.verificationHold && <p className="text-sm leading-6 text-amber">The customer can wait for MTN number verification and delivery instead of requesting a refund.</p>}
       {preview?.alternative && !manual && !fullOnly && <>
         <p className="text-sm leading-6 text-muted-foreground">A fee-excluding refund would return {formatGHS(preview.alternative.refund)} after Paystack's actual {formatGHS(preview.alternative.processingFee)} fee.</p>
@@ -78,11 +101,12 @@ export default function RefundDialog({ reference, manual = false, fullOnly = fal
       {reduced && <div className="space-y-2"><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />Customer requested and accepted this exact reduced refund</label><textarea aria-label="Customer acceptance record" className="onyx-field" value={acceptanceNote} onChange={(e) => setAcceptanceNote(e.target.value)} maxLength={500} placeholder="Record informed agreement, amount and support reference (optional)" /></div>}
       {quote && !fullOnly && <label className="block space-y-2 text-sm"><span>Refund reason (optional)</span><textarea className="onyx-field" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>}
       {manual && <label className="block space-y-2 text-sm"><span>Transfer reference — money already sent in full</span><input className="onyx-field" value={transferReference} onChange={(e) => setTransferReference(e.target.value)} maxLength={120} /></label>}
-      {viaMoolre && !manual && !channelBlock && <p className="text-sm leading-6 text-muted-foreground">Paid through Moolre, which has no refunds. Confirming puts the full amount back in the customer's DataYego wallet. To send it to their mobile money instead, send it from your Moolre wallet, then use "Mark refunded manually".</p>}
+      {viaMoolre && !manual && !channelBlock && <p className="text-sm leading-6 text-muted-foreground">Paid through Moolre. Confirming puts the full amount back in the customer's DataYego wallet.</p>}
       {viaMoolre && manual && <p className="text-sm leading-6 text-muted-foreground">Paid through Moolre. Send the full amount from your Moolre wallet to the customer's mobile money first, then enter that transfer's reference.</p>}
       {viaKora && !channelBlock && <p className="text-sm leading-6 text-muted-foreground">Paid through Kora. Confirming sends the money back through Kora; the customer gets it within 24 to 48 working hours.</p>}
       {(error || preview?.blockedReason || channelBlock) && <p role="alert" className="text-sm leading-6 text-danger">{error || preview?.blockedReason || channelBlock}</p>}
-      <footer className="flex justify-end gap-2"><Button variant="quiet" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={disabled} onClick={() => void confirm()}>{busy ? <Loader2 className="animate-spin" /> : <RotateCcw />}{manual ? "Record refund" : viaMoolre ? "Refund to their wallet" : fullOnly ? "Process refund" : "Confirm refund"}</Button></footer>
+      <footer className="flex justify-end gap-2"><Button variant="quiet" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={disabled || mq === undefined} onClick={() => void confirm()}>{busy ? <Loader2 className="animate-spin" /> : <RotateCcw />}{manual ? "Record refund" : viaMoolre ? "Refund to their wallet" : fullOnly ? "Process refund" : "Confirm refund"}</Button></footer>
+      </>}
     </div>
   </Modal>;
 }

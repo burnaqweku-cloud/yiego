@@ -15,6 +15,7 @@ import { formatGHS } from "@/lib/format";
 import { useAuth } from "@/store/auth-context";
 import { readAll } from "@/lib/readAll";
 import { PaystackPayoutsPanel, PaystackStateLine, PayWithPaystackModal } from "@/components/admin/PaystackPayouts";
+import { MoolrePayoutsPanel } from "@/components/admin/MoolrePayouts";
 import { psBusy } from "@/lib/paystackPayouts";
 
 /* Agents — applications to review, active agents, promos and the launch switch.
@@ -288,6 +289,7 @@ export default function AdminAgents() {
 
       {tab === "payouts" && (<>
         <PaystackPayoutsPanel isMaster={isMaster} onChanged={() => void load()} />
+        <MoolrePayoutsPanel isMaster={isMaster} />
         <StatGrid cols={3}>
           <Stat loading={loading} label="Waiting to be paid" value={<Money value={payTotals.waiting} />} note={`${payoutsWaiting} request${payoutsWaiting === 1 ? "" : "s"} · send by MoMo, then mark paid`} tone={payoutsWaiting ? "warn" : "default"} />
           <Stat loading={loading} label="Paid out (all time)" value={<Money value={payTotals.paid} />} note={`${payouts.filter((p) => p.status === "paid").length} payments`} tone="good" />
