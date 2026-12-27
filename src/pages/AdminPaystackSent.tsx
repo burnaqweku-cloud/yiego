@@ -9,7 +9,7 @@ import { adminDatabase } from "@/lib/admin-data";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { dayLabel, groupByDay, purposeLabel, SEND_NETWORKS, SEND_STATE, SENT_KIND_FILTERS, SENT_STATE_FILTERS, type SendState, type SentKindFilter, type SentStateFilter } from "@/lib/paystackSends";
-import { moolreStateOf } from "@/lib/moolreSends";
+import { moolrePurposeLabel, moolreStateOf } from "@/lib/moolreSends";
 
 /* Admin → Agents → Payments → "Sent by you" → History (22 Dec 2026, owner: "the list is just going to keep going too
    long"). Every send from the Paystack balance, newest first, a day at a time (days and times on the device clock, like every admin date), 30 per page. Read-only: the figures
@@ -31,8 +31,8 @@ const PAGE = 30;
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const kindChip = (on: boolean) => cn("shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px]", on ? "border-primary/40 bg-primary/[0.1] font-semibold text-foreground" : "border-white/[0.08] text-muted-foreground");
 
-type Kind = SentKindFilter | "refund";
-const MOOLRE_KINDS: { value: Kind; label: string }[] = [SENT_KIND_FILTERS[0], { value: "refund", label: "Refunds" }, ...SENT_KIND_FILTERS.slice(1)];
+type Kind = SentKindFilter | "refund" | "agent_payout";
+const MOOLRE_KINDS: { value: Kind; label: string }[] = [SENT_KIND_FILTERS[0], { value: "refund", label: "Refunds" }, { value: "agent_payout", label: "Agent payouts" }, ...SENT_KIND_FILTERS.slice(1)];
 
 export default function AdminPaystackSent({ source = "paystack" }: { source?: "paystack" | "moolre" }) {
   const moolre = source === "moolre";
@@ -113,7 +113,7 @@ export default function AdminPaystackSent({ source = "paystack" }: { source?: "p
                       <button type="button" onClick={() => setOpen(isOpen ? null : r.id)} className="flex w-full items-center gap-2.5 py-2 text-left hover:bg-white/[0.02]" aria-expanded={isOpen}>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[12.5px] text-foreground">{r.resolved_name ?? r.momo_number} <Pill tone={st.tone}>{st.label}</Pill></p>
-                          <p className="truncate text-[11px] text-faint-foreground">{r.purpose === "refund" ? "Refund" : purposeLabel(r.purpose)}{r.supplier_name ? ` · ${r.supplier_name}` : ""}{r.note ? ` · ${r.note}` : ""} · {time(r.created_at)}</p>
+                          <p className="truncate text-[11px] text-faint-foreground">{moolre ? moolrePurposeLabel(r.purpose) : purposeLabel(r.purpose)}{r.supplier_name ? ` · ${r.supplier_name}` : ""}{r.note ? ` · ${r.note}` : ""} · {time(r.created_at)}</p>
                         </div>
                         <p className={cn("shrink-0 text-[12.5px] font-semibold tabular-nums", bad ? "text-danger" : "text-foreground")}>{formatGHS(Number(r.amount))}</p>
                         {isOpen ? <ChevronUp size={14} className="shrink-0 text-faint-foreground" /> : <ChevronDown size={14} className="shrink-0 text-faint-foreground" />}

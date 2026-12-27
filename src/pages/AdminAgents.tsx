@@ -15,7 +15,8 @@ import { formatGHS } from "@/lib/format";
 import { useAuth } from "@/store/auth-context";
 import { readAll } from "@/lib/readAll";
 import { PaystackPayoutsPanel, PaystackStateLine, PayWithPaystackModal } from "@/components/admin/PaystackPayouts";
-import { MoolrePayoutsPanel } from "@/components/admin/MoolrePayouts";
+import { MoolrePayoutsPanel, PayWithMoolreModal } from "@/components/admin/MoolrePayouts";
+import { moolrePayoutLine } from "@/lib/moolreSends";
 import { psBusy } from "@/lib/paystackPayouts";
 
 /* Agents — applications to review, active agents, promos and the launch switch.
@@ -32,7 +33,7 @@ const TAB_PATH: Record<Tab, string> = { overview: "/admin/agents", applications:
 const TAB_TITLE: Record<Tab, string> = { overview: "Agents", applications: "Applications", agents: "All agents", subscriptions: "Subscriptions", payouts: "Payments", promos: "Plan & promos", launch: "Launch" };
 interface Grant { id: string; agent_id: string; months: number; from_date: string; until_date: string; note: string | null; created_at: string }
 interface SubPayment { provider_reference: string; amount: number; status: string; verified_at: string | null; created_at: string; user_id: string | null; metadata: { agent_id?: string; percent_off?: number } | null }
-interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: PayoutStatus; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null; paid_from?: string | null; ps_state?: string | null; ps_message?: string | null }
+interface Payout { id: string; agent_id: string; amount: number; fee: number; net: number; momo_number: string; momo_name: string | null; momo_network?: string | null; status: PayoutStatus; note: string | null; created_at: string; paid_at: string | null; paid_reference: string | null; paid_from?: string | null; ps_state?: string | null; ps_message?: string | null; send_via?: string | null }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => adminDatabase() as unknown as { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> };
 
@@ -54,6 +55,9 @@ export default function AdminAgents() {
   const [paying, setPaying] = useState<Payout | null>(null); const [payRef, setPayRef] = useState("");
   // Pay with Paystack (17 Dec 2026): the withdrawal whose preview is open.
   const [psPaying, setPsPaying] = useState<string | null>(null);
+  // Who pays withdrawals (27 Dec 2026, owner): "paystack" or "moolre" (phase1.admin_payout_settings); Pay with Moolre's pop-up.
+  const [payVia, setPayVia] = useState<"paystack" | "moolre">("paystack");
+  const [mPaying, setMPaying] = useState<string | null>(null);
   // Where a payout was sent from: the bank, or a MoMo payout out of the Kora or (5 Dec 2026) Moolre balance (that
   // gateway takes its own charge, which its live balance already shows).
   const [payFrom, setPayFrom] = useState<"bank" | "kora" | "moolre">("bank"); const [payCharge, setPayCharge] = useState("");
@@ -83,6 +87,8 @@ export default function AdminAgents() {
       readAll<Grant>(() => db().from("agent_subscription_grants").select("*").order("created_at", { ascending: false }).order("id", { ascending: true })),
     ]);
     setPayouts(po.data ?? []); setSubs(sp.data ?? []); setGrants(gr.data ?? []);
+    const { data: pv } = await db().rpc("admin_payout_settings", {});
+    setPayVia((pv as { via?: string } | null)?.via === "moolre" ? "moolre" : "paystack");
     // Added up by the database: a read returns at most 1,000 rows, and counting rows here left newer orders out.
     const { data: ao } = await db().rpc("admin_agent_order_stats", {});
     const st: Record<string, AgentStats> = {};
@@ -320,9 +326,11 @@ export default function AdminAgents() {
                     <span className="min-w-0 truncate text-right"><span className="font-semibold tabular-nums text-foreground">{p.momo_number}</span>{p.momo_network === "mtn" || p.momo_network === "telecel" || p.momo_network === "at" ? <span className="font-semibold text-primary-glow"> · {NUMBER_NETWORK_LABEL[p.momo_network]}</span> : <span className="text-amber"> · network not given</span>}{p.momo_name ? <span className="text-faint-foreground"> · {p.momo_name}</span> : null}</span>
                   </div>
                 </div>
-                {(p.status === "requested" || p.status === "approved") && <PaystackStateLine state={p.ps_state} message={p.ps_message} payoutId={p.id} onRetry={() => setPsPaying(p.id)} onChanged={() => void load()} showRetry={false} />}
-                {(p.status === "requested" || p.status === "approved") && !psBusy(p.ps_state) && <>{isMaster && <Button size="sm" className="mt-3 w-full" onClick={() => setPsPaying(p.id)}>{p.ps_state === "failed" || p.ps_state === "reversed" ? "Try Paystack again" : "Pay with Paystack"}</Button>}<div className="mt-2 flex gap-2"><Button size="sm" variant={isMaster ? "ghost" : "primary"} className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button>{p.status === "requested" && <Button size="sm" variant="quiet" onClick={() => void settle(p, "approve")}>Approve</Button>}<Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>
-                  {p.status === "requested" && <p className="mt-1.5 text-[11.5px] text-faint-foreground">Paying by hand? Tap Approve before you send the MoMo, then Mark paid. Pay with Paystack does both for you.</p>}</>}
+                {(p.status === "requested" || p.status === "approved") && (p.send_via === "moolre" ? <MoolrePayoutLine state={p.ps_state} message={p.ps_message} /> : <PaystackStateLine state={p.ps_state} message={p.ps_message} payoutId={p.id} onRetry={() => setPsPaying(p.id)} onChanged={() => void load()} showRetry={false} />)}
+                {(p.status === "requested" || p.status === "approved") && !psBusy(p.ps_state) && <>{isMaster && (payVia === "moolre"
+                  ? <Button size="sm" className="mt-3 w-full" onClick={() => setMPaying(p.id)}>{p.send_via === "moolre" && p.ps_state === "failed" ? "Try Moolre again" : "Pay with Moolre"}</Button>
+                  : <Button size="sm" className="mt-3 w-full" onClick={() => setPsPaying(p.id)}>{p.send_via !== "moolre" && (p.ps_state === "failed" || p.ps_state === "reversed") ? "Try Paystack again" : "Pay with Paystack"}</Button>)}<div className="mt-2 flex gap-2"><Button size="sm" variant={isMaster ? "ghost" : "primary"} className="flex-1" onClick={() => { setPaying(p); setPayRef(""); }}>Mark paid</Button>{p.status === "requested" && <Button size="sm" variant="quiet" onClick={() => void settle(p, "approve")}>Approve</Button>}<Button size="sm" variant="quiet" onClick={() => { setRejecting(p); setRejectNote(""); }}>Reject</Button></div>
+                  {p.status === "requested" && <p className="mt-1.5 text-[11.5px] text-faint-foreground">Paying by hand? Tap Approve before you send the MoMo, then Mark paid. Pay with {payVia === "moolre" ? "Moolre" : "Paystack"} does both for you.</p>}</>}
               </li>); })}
           </Rows>
         </Panel>
@@ -401,6 +409,7 @@ export default function AdminAgents() {
           <div className="mt-4 flex justify-end gap-2"><Button variant="quiet" onClick={() => setRejecting(null)}>Cancel</Button><Button onClick={() => rejecting && void settle(rejecting, "reject", undefined, rejectNote.trim() || undefined)}>Reject</Button></div>
         </div>
       </Modal>
+      <PayWithMoolreModal payoutId={mPaying} onClose={() => setMPaying(null)} onDone={() => { setMPaying(null); void load(); window.setTimeout(() => void load(), 20000); }} />
       <PayWithPaystackModal payoutId={psPaying} onClose={() => setPsPaying(null)} onDone={() => { setPsPaying(null); void load(); window.setTimeout(() => void load(), 20000); }} />
       <Modal open={paying !== null} onClose={() => setPaying(null)} label="Mark payout paid">
         <div className="w-[min(92vw,400px)] p-5">
@@ -425,4 +434,12 @@ export default function AdminAgents() {
       </Modal>
     </div>
   );
+}
+
+/** The line under a withdrawal Moolre has: sending, held by auto-pay, or failed (nothing left the balance). */
+function MoolrePayoutLine({ state, message }: { state: string | null | undefined; message: string | null | undefined }) {
+  const line = moolrePayoutLine(state, message);
+  if (!line) return null;
+  const tone = line.tone === "info" ? "bg-sky-500/10 text-sky-800" : line.tone === "warn" ? "bg-amber/10 text-amber" : "bg-danger/10 text-danger";
+  return <p className={`mt-2 rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold ${tone}`}>{line.text}</p>;
 }

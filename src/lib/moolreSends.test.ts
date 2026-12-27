@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moolreAmountWithin, moolreErrorText, moolreSendFee, moolreSendProblem, moolreStateOf, refundLines, refundProblemText } from "./moolreSends";
+import { moolreAmountWithin, moolreErrorText, moolrePayoutLine, moolrePurposeLabel, moolreSendFee, moolreSendProblem, moolreStateOf, namesMatch, payoutKeep, refundLines, refundProblemText } from "./moolreSends";
 
 describe("moolreSendFee", () => {
   it("is 1%, at least GH₵0.50 and at most GH₵5", () => {
@@ -80,5 +80,30 @@ describe("refundLines", () => {
   it("says paid by us when we pay them", () => {
     const lines = refundLines({ paid: 44.72, credited: 43.78, collection_charge: 0.94, amount: 44.72, fee: 0.5, customer_pays: false });
     expect(lines[2].note).toBe("paid by us");
+  });
+});
+
+describe("agent payouts from Moolre", () => {
+  it("keeps the GH₵1 fee minus Moolre's charge (owner, 27 Dec 2026)", () => {
+    expect(payoutKeep(1, 49)).toBe(0.5);
+    expect(payoutKeep(1, 99)).toBe(0.01);
+    expect(payoutKeep(1, 100)).toBe(0);
+    expect(payoutKeep(1, 199)).toBe(-0.99);
+  });
+  it("matches names like Paystack's auto-pay rule", () => {
+    expect(namesMatch("FREDERICK ASANTE", "Asante Frederick")).toBe(true);
+    expect(namesMatch("KWAME A MENSAH", "Ama Serwaa")).toBe(false);
+    expect(namesMatch("KWAME MENSAH", "")).toBeNull();
+  });
+  it("words the line under a withdrawal Moolre has", () => {
+    expect(moolrePayoutLine("sending")?.text).toMatch(/Moolre is sending/);
+    expect(moolrePayoutLine("held", "Above the auto-pay limit of GH₵200.00.")?.text).toBe("Auto-pay left this one for you: Above the auto-pay limit of GH₵200.00.");
+    expect(moolrePayoutLine("failed", "Invalid account")?.text).toMatch(/Nothing left the Moolre balance/);
+    expect(moolrePayoutLine("success")).toBeNull();
+  });
+  it("names what a send was for", () => {
+    expect(moolrePurposeLabel("agent_payout")).toBe("Agent payout");
+    expect(moolrePurposeLabel("refund")).toBe("Refund");
+    expect(moolreErrorText("with_paystack")).toMatch(/Paystack has/);
   });
 });

@@ -350,6 +350,13 @@ Deno.serve(async (req) => {
       if (action === "auto" && body.payoutId) return jsonResponse(await sendPayout(db, String(body.payoutId), { by: null, auto: true }));
       if (action === "verify" && body.reference) return jsonResponse(await verifyReference(db, String(body.reference)));
       if (action === "sweep") return jsonResponse(await sweep(db));
+      // A withdrawal paid from the Moolre wallet (phase1.moolre_send_finish, 27 Dec 2026): the same "Payment sent" email.
+      if (action === "paid_email" && body.payoutId) {
+        const { data: paid } = await db.from("agent_payouts").select("status, paid_from").eq("id", String(body.payoutId)).maybeSingle();
+        if (paid?.status !== "paid" || paid?.paid_from !== "moolre") return jsonResponse({ ok: false, error: "not_paid_by_moolre" });
+        await paidEmail(db, String(body.payoutId));
+        return jsonResponse({ ok: true });
+      }
       if (action === "status") return jsonResponse({ ok: true, balance: await balance(), settings: await settings(db) });
       if (action === "transfers") {
         // Read-only: Paystack's latest transfers on the whole account (ours start dypo_), to see who else sends money.

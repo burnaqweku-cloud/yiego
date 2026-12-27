@@ -4,7 +4,7 @@
    Owner, 25 Dec 2026: "build it in a way whereby the charges comes from their money", so a refund by default sends
    what Moolre credited us minus Moolre's charge to send it; "Us" sends everything they paid. */
 
-import type { SendPurpose } from "@/lib/paystackSends";
+import { purposeLabel, type SendPurpose } from "@/lib/paystackSends";
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -78,6 +78,39 @@ export function refundProblemText(problem: string | null | undefined): string | 
   }
 }
 
+/** What a send from Moolre was for, in words. */
+export function moolrePurposeLabel(purpose: string): string {
+  if (purpose === "refund") return "Refund";
+  if (purpose === "agent_payout") return "Agent payout";
+  return purposeLabel(purpose);
+}
+
+/** Does Moolre's name for the number share a real word with the name the agent typed? null when the agent gave none.
+ *  Same rule as phase1.payout_names_match and namesMatch in agent-payout-paystack/rules.ts. */
+export function namesMatch(resolved: string | null | undefined, given: string | null | undefined): boolean | null {
+  const words = (n: string | null | undefined) => String(n ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
+  const g = words(given);
+  if (!g.length) return null;
+  const r = new Set(words(resolved));
+  return g.some((w) => r.has(w));
+}
+
+/** Agent withdrawals paid from Moolre (27 Dec 2026, owner): the agent's fee is ours, Moolre's charge is our cost. */
+export function payoutKeep(fee: number, net: number): number {
+  return Math.round((fee - moolreSendFee(net)) * 100) / 100;
+}
+
+/** The line under a withdrawal Moolre has (agent_payouts.send_via = 'moolre'). */
+export function moolrePayoutLine(state: string | null | undefined, message?: string | null): { tone: "info" | "warn" | "bad"; text: string } | null {
+  const why = message?.trim() ? message.trim().replace(/\.$/, "") : "";
+  switch (state) {
+    case "sending": case "pending": return { tone: "info", text: "Moolre is sending it. It shows Paid when Moolre confirms." };
+    case "held": return { tone: "warn", text: `Auto-pay left this one for you${why ? `: ${why}` : ""}.` };
+    case "failed": return { tone: "bad", text: `Moolre couldn't pay it${why ? `: ${why}` : ""}. Nothing left the Moolre balance.` };
+    default: return null;
+  }
+}
+
 /** The server's refusal in plain words. Codes come from phase1.admin_moolre_* (e.g. "balance_low:12.40"). */
 export function moolreErrorText(message: string | null | undefined): string {
   const m = String(message ?? "");
@@ -101,6 +134,11 @@ export function moolreErrorText(message: string | null | undefined): string {
   if (m.includes("nothing_to_send")) return "There is nothing left to send after Moolre's charges.";
   if (m.includes("order_not_found")) return "Order not found.";
   if (m.includes("moolre_sends_one_refund_per_order")) return "A Moolre refund for this order is already on its way.";
+  if (m.includes("payout_not_open")) return "This withdrawal is no longer waiting.";
+  if (m.includes("with_paystack")) return "Paystack has this withdrawal. Wait for Paystack to finish.";
+  if (m.includes("with_moolre") || m.includes("moolre_sends_one_payout")) return "Moolre is already sending this withdrawal.";
+  if (m.includes("network_missing")) return "The agent hasn't chosen the network of the MoMo number.";
+  if (m.includes("bad_via")) return "Choose Paystack or Moolre.";
   return m || "No answer from the server. Nothing was sent.";
 }
 
