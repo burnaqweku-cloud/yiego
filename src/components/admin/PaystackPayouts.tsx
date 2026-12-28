@@ -114,7 +114,6 @@ export function PaystackPayoutsPanel({ isMaster, onChanged }: { isMaster: boolea
           <ul className="mt-2 space-y-1 text-[12.5px] text-foreground">
             <li>• The agent chose the network of the MoMo number</li>
             <li>• The name on the MoMo matches the name the agent gave</li>
-            <li>• The payout number wasn't changed in the last 24 hours</li>
             <li>• It is {formatGHS(status?.settings.maxAuto ?? 200)} or less</li>
             <li>• The {viaName} balance is enough</li>
           </ul>

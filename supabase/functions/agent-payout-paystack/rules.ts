@@ -47,13 +47,14 @@ export function namesMatch(resolved: string | null | undefined, given: string | 
 /** Why auto-pay leaves a withdrawal for the owner, or null when it may be sent. In this order, so the reason shown is
  *  the first thing to fix. */
 export function autoHoldReason(x: {
-  network: string | null | undefined; net: number; maxAuto: number; numberChangedRecently: boolean;
+  network: string | null | undefined; net: number; maxAuto: number;
   resolvedName: string | null; givenName: string | null; balance: number | null; charge?: number;
 }): string | null {
   if (!momoBank(x.network)) return "No MoMo network chosen.";
   if (!(x.net > 0)) return "Nothing to send.";
   if (x.net > x.maxAuto) return `Above the auto-pay limit of ${cedis(x.maxAuto)}.`;
-  if (x.numberChangedRecently) return "Payout number was changed in the last 24 hours.";
+  // A payout number changed in the last 24 hours no longer holds auto-pay (owner, 28 Dec 2026). The owner still gets
+  // the "Payout number changed" alert when it changes, and the name check below still applies.
   if (!x.resolvedName) return "Paystack could not find this MoMo number on that network.";
   const match = namesMatch(x.resolvedName, x.givenName);
   if (match === null) return `No name on the withdrawal to compare with ${x.resolvedName}.`;

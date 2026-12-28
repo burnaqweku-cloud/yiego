@@ -172,7 +172,7 @@ async function sendPayout(db: Db, id: string, opts: { by: string | null; auto: b
   if (opts.auto) {
     const s = await settings(db);
     if (!s.auto) return { ok: false, error: "Auto-pay is off." };
-    const reason = autoHoldReason({ network: po.momo_network, net, maxAuto: s.maxAuto, numberChangedRecently: await numberChangedRecently(db, po.agent_id), resolvedName: resolved, givenName: po.momo_name, balance: bal });
+    const reason = autoHoldReason({ network: po.momo_network, net, maxAuto: s.maxAuto, resolvedName: resolved, givenName: po.momo_name, balance: bal });
     if (reason) return hold(reason);
   } else {
     if (opts.confirmName !== resolved) return { ok: false, error: `Paystack now gives the name ${resolved}. Open it again and check.`, resolvedName: resolved };

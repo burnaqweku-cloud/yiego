@@ -41,14 +41,13 @@ describe("Paystack payouts: rules", () => {
     expect(namesMatch(null, "Jude")).toBe(false);
   });
 
-  const ok = { network: "mtn", net: 20, maxAuto: 200, numberChangedRecently: false, resolvedName: "AMA SERWAA BOATENG", givenName: "Ama Boateng", balance: 400 };
+  const ok = { network: "mtn", net: 20, maxAuto: 200, resolvedName: "AMA SERWAA BOATENG", givenName: "Ama Boateng", balance: 400 };
   it("lets a clean withdrawal through", () => {
     expect(autoHoldReason(ok)).toBeNull();
   });
   it("holds anything it should, first problem first", () => {
     expect(autoHoldReason({ ...ok, network: null })).toBe("No MoMo network chosen.");
     expect(autoHoldReason({ ...ok, net: 250 })).toBe("Above the auto-pay limit of GH₵200.00.");
-    expect(autoHoldReason({ ...ok, numberChangedRecently: true })).toBe("Payout number was changed in the last 24 hours.");
     expect(autoHoldReason({ ...ok, resolvedName: null })).toBe("Paystack could not find this MoMo number on that network.");
     expect(autoHoldReason({ ...ok, givenName: null })).toContain("No name on the withdrawal");
     expect(autoHoldReason({ ...ok, givenName: "Kofi Mensah" })).toBe("Name on the MoMo is AMA SERWAA BOATENG, the agent gave Kofi Mensah.");
