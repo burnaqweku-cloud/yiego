@@ -28,7 +28,7 @@ export default function StudioHome() {
   const [open, setOpen] = useState(false); const [addMoney, setAddMoney] = useState(false); const [preselect, setPreselect] = useState<BuyPreselect | null>(null);
   const [track, setTrack] = useState("");
   useEffect(() => { void loadPhase1Products().then((r) => setProducts(r.data ?? [])); }, []);
-  const agent: AgentStoreContext = useMemo(() => ({ slug: store.slug, name: store.store_name, prices: store.prices }), [store]);
+  const agent: AgentStoreContext = useMemo(() => ({ slug: store.slug, name: store.store_name, prices: store.prices, whatsappUrl: store.support?.whatsapp_url ?? null }), [store]);
   const live = useMemo(() => products.filter((p) => !p.is_paused), [products]);
   const priced = (p: Phase1Product) => Number(store.prices?.[p.id] ?? p.customer_price);
   // The price ticket: the agent's featured bundles, else the cheapest bundle of each network, else the first few.

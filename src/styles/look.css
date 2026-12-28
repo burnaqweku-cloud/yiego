@@ -563,6 +563,7 @@ html.yg-look .onyx-flowhead .text-white { color: #fff; }
 .yg-mtnoff__waicon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #25d366; color: #06402c; }
 .yg-mtnoff__whatsapp b { display: block; font-size: 14px; line-height: 1.25; }
 .yg-mtnoff__whatsapp small { display: block; margin-top: 3px; color: #48584f; font-size: 12px; line-height: 1.35; }
+.yg-mtnnotify { margin-top: 12px; border: 1px solid #ecd9ad; box-shadow: none; }
 .yg-mtnoff__wacta { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 9px 12px; border-radius: 11px; background: #06402c; color: #fff; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
 .yg-mtnoff__safe { position: relative; z-index: 1; display: flex; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.1); font-size: 13.5px; line-height: 1.55; }
 .yg-mtnoff__safe svg { flex-shrink: 0; margin-top: 2px; color: #7be0a8; }

@@ -8,6 +8,8 @@ import { NETWORKS, type NetworkId } from "@/data/bundles";
 import { useFlows } from "@/store/flows";
 import { useLiveBundles } from "@/hooks/useLiveBundles";
 import { breadcrumbLd, bundleOffersLd, faqPageLd } from "@/lib/structuredData";
+import { MtnBoardNote } from "@/components/shop/MtnPaused";
+import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 
 /* ══════════════════════════════════════════════════════════════
    Per-network SEO landing pages: /mtn-data-bundles,
@@ -88,6 +90,7 @@ export default function NetworkBundles({ network }: { network: NetworkId }) {
   const config = PAGES[network];
   const networkName = NETWORKS.find((n) => n.id === network)?.name ?? network;
   const { byNetwork } = useLiveBundles();
+  const mtnNotice = useMtnMaintenance();
   const { openBuyData } = useFlows();
   const bundles = [...byNetwork[network]].sort((a, b) => a.capacityGb - b.capacityGb || a.price - b.price);
   const cheapest = bundles.length ? Math.min(...bundles.map((b) => b.price)) : null;
@@ -124,6 +127,7 @@ export default function NetworkBundles({ network }: { network: NetworkId }) {
                 <p className="font-display text-[15px] font-bold text-foreground">{networkName} bundle prices today</p>
                 {cheapest != null && <span className="text-[12.5px] text-muted-foreground">from GH₵{cheapest.toFixed(2)}</span>}
               </div>
+              {network === "mtn" && mtnNotice && <MtnBoardNote />}
               {bundles.length === 0 ? (
                 <p className="p-6 text-sm text-muted-foreground">Prices are loading slowly right now. Open the <Link className="font-semibold text-foreground underline underline-offset-4" to="/shop">shop</Link> to browse every live {networkName} bundle.</p>
               ) : (

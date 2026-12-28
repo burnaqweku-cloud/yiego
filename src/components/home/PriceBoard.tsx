@@ -5,6 +5,8 @@ import { useLiveBundles, type LiveBundle } from "@/hooks/useLiveBundles";
 import { useFlows } from "@/store/flows";
 import { formatGHS } from "@/lib/format";
 import { PauseCircle } from "lucide-react";
+import { MtnBoardNote } from "@/components/shop/MtnPaused";
+import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 
 /**
  * The hero's right-hand side: today's prices, one network at a time, every row
@@ -30,6 +32,7 @@ const byCapacity = (a: LiveBundle, b: LiveBundle) => a.capacityGb - b.capacityGb
 export default function PriceBoard({ onNetwork }: { onNetwork?: (network: string) => void } = {}) {
   const { byNetwork, ready } = useLiveBundles();
   const { openBuyData } = useFlows();
+  const mtnNotice = useMtnMaintenance();
   const [networkId, setNetworkId] = useState<NetworkId>("mtn");
   const network = NETWORKS.find((n) => n.id === networkId) ?? NETWORKS[0];
   // The network in view, for whoever shows something about it beside the board (the latest delivery on the home page).
@@ -67,7 +70,15 @@ export default function PriceBoard({ onNetwork }: { onNetwork?: (network: string
             <Link to="/prices" className="font-semibold text-foreground underline underline-offset-4">See all prices</Link>
           </p>
         ) : (<>
-          {paused && (
+          {paused && networkId === "mtn" && mtnNotice && (
+            <MtnBoardNote>
+              {selling.length > 0 && <p className="board-paused__alt">
+                <span>You can still buy</span>
+                {selling.map((n) => <button key={n.id} type="button" className={`board-paused__go ${NETWORK_CLASS[n.id]}`} onClick={() => setNetworkId(n.id)}><span className="dot" aria-hidden="true" />{n.name}</button>)}
+              </p>}
+            </MtnBoardNote>
+          )}
+          {paused && !(networkId === "mtn" && mtnNotice) && (
             <div className="board-paused" role="status">
               <PauseCircle size={20} className="board-paused__icon" aria-hidden="true" />
               <div className="min-w-0">

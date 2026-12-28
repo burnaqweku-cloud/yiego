@@ -19,7 +19,7 @@ export default function MarketHome() {
   const store = useStore(); const navigate = useNavigate();
   const base = storeBase(store.slug); const { picks, perNetwork, loaded } = useHomeData(store);
   const [open, setOpen] = useState(false); const [addMoney, setAddMoney] = useState(false); const [preselect, setPreselect] = useState<BuyPreselect | null>(null); const [track, setTrack] = useState("");
-  const agent: AgentStoreContext = { slug: store.slug, name: store.store_name, prices: store.prices };
+  const agent: AgentStoreContext = { slug: store.slug, name: store.store_name, prices: store.prices, whatsappUrl: store.support?.whatsapp_url ?? null };
   const buy = (p: Phase1Product, n: Network) => { setPreselect({ kind: "bundle", networkId: n.id, productCode: p.app_product_code ?? p.id }); setOpen(true); };
   const wa = store.support?.whatsapp_url ?? waLink(store); const first = store.store_name.split("'")[0];
   const faq = (store.faq?.length ? store.faq : DEFAULT_FAQ(store.store_name)).slice(0, 4);

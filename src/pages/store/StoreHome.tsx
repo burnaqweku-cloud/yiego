@@ -27,7 +27,7 @@ export default function StoreHome() {
   const [sp] = useSearchParams(); const initialNet = (["mtn", "telecel", "at"] as const).find((n) => n === sp.get("network")) ?? "all";
   const [network, setNetwork] = useState<"all" | "mtn" | "telecel" | "at">(initialNet); const [track, setTrack] = useState("");
   useEffect(() => { void loadPhase1Products().then((r) => setProducts(r.data ?? [])); }, []);
-  const agent: AgentStoreContext = useMemo(() => ({ slug: store.slug, name: store.store_name, prices: store.prices }), [store]);
+  const agent: AgentStoreContext = useMemo(() => ({ slug: store.slug, name: store.store_name, prices: store.prices, whatsappUrl: store.support?.whatsapp_url ?? null }), [store]);
   const groups = useMemo(() => NETWORKS.map((n) => { const prefix = n.id === "mtn" ? "mtn" : n.id === "telecel" ? "tel" : "at"; return { n, items: products.filter((p) => p.app_product_code?.startsWith(prefix) && !p.is_paused).map((p) => ({ p, price: Number(store.prices?.[p.id] ?? p.customer_price) })) }; }).filter((g) => g.items.length && (network === "all" || g.n.id === network)), [products, store, network]);
   const featured = useMemo(() => (store.featured_product_ids ?? []).map((id) => { const p = products.find((x) => x.id === id && !x.is_paused); if (!p) return null; const n = NETWORKS.find((nn) => p.app_product_code?.startsWith(nn.id === "mtn" ? "mtn" : nn.id === "telecel" ? "tel" : "at")); if (!n) return null; return { p, n, price: Number(store.prices[p.id] ?? p.customer_price) }; }).filter((x): x is { p: Phase1Product; n: Network; price: number } => Boolean(x)), [store, products]);
   const wa = waLink(store);

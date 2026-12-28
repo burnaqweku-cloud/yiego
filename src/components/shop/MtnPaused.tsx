@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { Wrench, ShieldCheck, ArrowRight, ArrowUpRight, MessageCircle } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Wrench, ShieldCheck, ArrowRight, ArrowUpRight, MessageCircle, PauseCircle } from "lucide-react";
 import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 import { WHATSAPP_CHANNEL_URL } from "@/lib/site";
 
@@ -76,6 +76,33 @@ export function MtnPausedPanel({ onOther }: { onOther?: () => void }) {
       <div className="yg-mtnoff__foot">
         {onOther && <button type="button" onClick={onOther} className="onyx-btn-primary">Buy Telecel or AirtelTigo</button>}
         <Link to="/track" className="onyx-btn-ghost">Track my order</Link>
+      </div>
+    </div>
+  );
+}
+
+/** "Get notified" WhatsApp row for wherever an MTN bundle is picked while MTN is paused (home board, MTN page, prices,
+   buy sheet). The href defaults to our channel; store versions pass the store's own WhatsApp and note instead. */
+export function MtnNotifyLink({ href = WHATSAPP_CHANNEL_URL, note = "We post on our WhatsApp channel the moment MTN orders open." }: { href?: string; note?: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="yg-mtnoff__whatsapp yg-mtnnotify">
+      <span className="yg-mtnoff__waicon" aria-hidden="true"><MessageCircle size={22} /></span>
+      <span><b>Know when MTN is back</b><small>{note}</small></span>
+      <span className="yg-mtnoff__wacta">Get notified <ArrowUpRight size={16} /></span>
+    </a>
+  );
+}
+
+/** The note at the top of a price board's MTN list while MTN is paused and the notice is on (main site only). */
+export function MtnBoardNote({ children }: { children?: ReactNode }) {
+  return (
+    <div className="board-paused" role="status">
+      <PauseCircle size={20} className="board-paused__icon" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="board-paused__title">MTN bundles are paused for now</p>
+        <p className="board-paused__why">{MTN_PAUSE_SHORT}</p>
+        <MtnNotifyLink />
+        {children}
       </div>
     </div>
   );

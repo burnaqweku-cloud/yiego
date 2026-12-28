@@ -7,6 +7,8 @@ import { NETWORKS, type NetworkId } from "@/data/bundles";
 import { useFlows } from "@/store/flows";
 import { useLiveBundles, type LiveBundle } from "@/hooks/useLiveBundles";
 import { breadcrumbLd } from "@/lib/structuredData";
+import { MtnBoardNote } from "@/components/shop/MtnPaused";
+import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 
 /* ══════════════════════════════════════════════════════════════
    /prices — every network's live bundle prices on one crawlable
@@ -35,6 +37,7 @@ function bestValue(list: LiveBundle[]): LiveBundle | null {
 
 export default function Prices() {
   const { byNetwork } = useLiveBundles();
+  const mtnNotice = useMtnMaintenance();
   const { openBuyData } = useFlows();
   const onSale = Object.values(byNetwork).flat().filter((b) => !b.paused);
   const cheapest = onSale.length ? Math.min(...onSale.map((b) => b.price)) : null;
@@ -69,6 +72,7 @@ export default function Prices() {
                     {network.name} page
                   </Link>
                 </div>
+                {network.id === "mtn" && mtnNotice && <MtnBoardNote />}
                 {bundles.length === 0 ? (
                   <p className="p-6 text-sm text-muted-foreground">No {network.name} bundles are on sale right now. Check back shortly.</p>
                 ) : (

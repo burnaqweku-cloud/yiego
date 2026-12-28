@@ -11,6 +11,9 @@ import "./pay-options.css";
 import { NETWORKS, type Bundle, type Network, type NetworkId } from "@/data/bundles";
 import catalogSnapshot from "@/data/catalog.snapshot.json";
 import ImportantNotice from "@/components/shop/ImportantNotice";
+import { MTN_PAUSE_SHORT, MtnNotifyLink } from "@/components/shop/MtnPaused";
+import { useMtnMaintenance } from "@/hooks/useMtnPaused";
+import { WHATSAPP_CHANNEL_URL } from "@/lib/site";
 import DeliveryProgress from "@/components/shop/DeliveryProgress";
 import { useWallet } from "@/store/wallet";
 import { useProfile } from "@/store/profile";
@@ -109,7 +112,7 @@ function pendingToActive(order: PreparedOrderSummary): ActiveOrder {
 }
 
 
-export interface AgentStoreContext { slug: string; name: string; prices: Record<string, number>; /** The agent buying for themselves: charged the agent price, no earnings. */ self?: boolean }
+export interface AgentStoreContext { slug: string; name: string; prices: Record<string, number>; /** The agent buying for themselves: charged the agent price, no earnings. */ self?: boolean; /** The store's own WhatsApp link, for "know when MTN is back" (never our channel in a store). */ whatsappUrl?: string | null }
 
 /** One payment choice on "Review & pay": a radio row that is clearly highlighted when chosen (pay-options.css). */
 function PayOption({ on, onPick, icon, title, note }: { on: boolean; onPick: () => void; icon: ReactNode; title: string; note: string }) {
@@ -151,6 +154,12 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
   // A bundle tapped elsewhere (home board, store card) that turns out to be paused: say so on the network menu instead
   // of waiting for it for ever (29 Nov 2026: MTN was paused and the sheet only span).
   const [pausedPick, setPausedPick] = useState<{ network: string; size: string; reason: string } | null>(null);
+  // MTN paused with the MTN notice on (28 Dec 2026, owner): the menu says so at the top with a "get notified" WhatsApp
+  // row: our channel on the main site and for agents buying for themselves, the store's own WhatsApp (or none) in a store.
+  const mtnNotice = useMtnMaintenance();
+  const mtnNotify = agent && !agent.self
+    ? (agent.whatsappUrl ? { href: agent.whatsappUrl, note: `Follow ${agent.name} on WhatsApp for the first update.` } : null)
+    : { href: WHATSAPP_CHANNEL_URL, note: undefined };
   const [phone, setPhone] = useState(profile.phone);
   const [guestEmail, setGuestEmail] = useState(profile.email);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("wallet");
@@ -463,7 +472,8 @@ export default function BuyDataFlow({ open, preselect, onClose, onAddMoney, agen
   return <Modal open={open} onClose={onClose} label="Buy data">
     {settling && <div className="flex min-h-[220px] items-center justify-center px-5 py-10"><div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-label="Loading" /></div>}
     {!settling && step === "network" && <><FlowHeader title="Buy data" subtitle="Choose what you want to do" onClose={onClose} /><div className="space-y-2.5 px-5 pb-6 pt-4">
-      {pausedPick && <div className="flex gap-3 rounded-xl border border-amber/30 bg-amber/[0.08] p-3.5" role="status"><PauseCircle size={18} className="mt-0.5 shrink-0 text-amber" /><div className="min-w-0"><p className="text-[13.5px] font-semibold text-foreground">{pausedPick.network} {pausedPick.size} is paused for now</p><p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{pausedPick.reason === "Checking availability…" ? "Please check back soon." : pausedPick.reason} You can choose another network below.</p></div></div>}
+      {liveReady && mtnNotice && Boolean(networkRows.find((x) => x.code === "mtn")?.is_paused) && (!pausedPick || pausedPick.network === "MTN") ? <div className="flex gap-3 rounded-xl border border-amber/30 bg-amber/[0.08] p-3.5" role="status"><PauseCircle size={18} className="mt-0.5 shrink-0 text-amber" /><div className="min-w-0 flex-1"><p className="text-[13.5px] font-semibold text-foreground">{pausedPick ? `MTN ${pausedPick.size} is paused for now` : "MTN is paused for now"}</p><p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{MTN_PAUSE_SHORT} You can choose another network below.</p>{mtnNotify && <MtnNotifyLink href={mtnNotify.href} note={mtnNotify.note} />}</div></div>
+      : pausedPick && <div className="flex gap-3 rounded-xl border border-amber/30 bg-amber/[0.08] p-3.5" role="status"><PauseCircle size={18} className="mt-0.5 shrink-0 text-amber" /><div className="min-w-0"><p className="text-[13.5px] font-semibold text-foreground">{pausedPick.network} {pausedPick.size} is paused for now</p><p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{pausedPick.reason === "Checking availability…" ? "Please check back soon." : pausedPick.reason} You can choose another network below.</p></div></div>}
       {productsLoading && <p className="px-1 pb-2 text-[12px] text-faint-foreground">Loading available bundles...</p>}
       {productsError && <p className="rounded-xl border border-danger/20 bg-danger/[0.08] p-3 text-xs text-ink-rose">{productsError}</p>}
       {!productsError && NETWORKS.map((n) => { const row = networkRows.find((x) => x.code === n.id); const paused = row?.is_paused ? (row.pause_reason ?? "Currently unavailable. Please try again later.") : null; return <SelectRow key={n.id} disabled={Boolean(paused)} onClick={() => { setNetwork(n); setBundle(null); setStep("bundle"); }} leading={<NetLogo network={n} />} title={n.name} subtitle={paused ?? "Data bundles"} trailing={paused ? <span className="text-[11px] font-semibold text-amber">Unavailable</span> : <ChevronRight size={18} className="text-faint-foreground" />} />; })}
