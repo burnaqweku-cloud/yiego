@@ -5,6 +5,11 @@ import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 import { WHATSAPP_CHANNEL_URL } from "@/lib/site";
 
 export const MTN_BACK_BY = "1 December 2026";
+/* Current notice wording (28 Dec 2026: MTN network-wide disruption, no known return time). Plain English, no date
+   promised; names no one, so the store versions can reuse it. */
+export const MTN_PAUSE_SHORT = "MTN has a network problem right now, so new MTN orders are paused.";
+export const MTN_PAUSE_LEAD = "MTN is having a network problem across Ghana. It affects every seller, not just us. New MTN orders are paused until MTN fixes it.";
+export const MTN_PAUSE_SAFE = "It is safe and tracked. It will be delivered as soon as MTN is working again.";
 /** MTN reopens by itself at this moment (midnight Ghana time); a one-off database job unpauses it. */
 export const MTN_BACK_AT = Date.parse("2026-12-01T00:00:00Z");
 
@@ -37,9 +42,8 @@ export function MtnPauseBanner() {
         <span className="yg-mtnbar__icon" aria-hidden="true"><MessageCircle size={27} strokeWidth={2.2} /></span>
         <div className="yg-mtnbar__copy">
           <p className="yg-mtnbar__tag">MTN service update</p>
-          <h2 id="mtn-whatsapp-title">Be the first to know when MTN is back</h2>
-          <p>New MTN orders are paused during portal maintenance (until about {MTN_BACK_BY}). Join our free WhatsApp channel and we’ll post there as soon as ordering opens again.</p>
-          <MtnCountdown />
+          <h2 id="mtn-whatsapp-title">Want to know when MTN is back?</h2>
+          <p>{MTN_PAUSE_SHORT} Join our free WhatsApp channel and we’ll tell you the moment MTN orders open again.</p>
         </div>
         <a href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noreferrer" className="yg-mtnbar__cta">Join WhatsApp channel <ArrowUpRight size={17} /></a>
       </div>
@@ -59,15 +63,15 @@ export function MtnPausedPanel({ onOther }: { onOther?: () => void }) {
           <h4>MTN orders are paused for now</h4>
         </div>
       </div>
-      <p className="yg-mtnoff__lead">MTN is carrying out major portal maintenance, expected to run until <b>{MTN_BACK_BY}</b>. This is a network-wide issue from MTN itself, so new MTN orders can't be placed until it is done.</p>
+      <p className="yg-mtnoff__lead">{MTN_PAUSE_LEAD}</p>
       <a href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noreferrer" className="yg-mtnoff__whatsapp">
         <span className="yg-mtnoff__waicon" aria-hidden="true"><MessageCircle size={24} /></span>
-        <span><b>Don’t miss MTN coming back</b><small>Join our WhatsApp channel for the first update.</small></span>
+        <span><b>Know when MTN is back</b><small>We post on our WhatsApp channel the moment MTN orders open.</small></span>
         <span className="yg-mtnoff__wacta">Get notified <ArrowUpRight size={16} /></span>
       </a>
       <div className="yg-mtnoff__safe">
         <ShieldCheck size={18} />
-        <p>Already have a <b>Processing</b> order? It is safe and accounted for. It will be delivered as soon as the maintenance ends, or earlier if the portal opens briefly.</p>
+        <p>Already have a <b>Processing</b> order? {MTN_PAUSE_SAFE}</p>
       </div>
       <div className="yg-mtnoff__foot">
         {onOther && <button type="button" onClick={onOther} className="onyx-btn-primary">Buy Telecel or AirtelTigo</button>}
