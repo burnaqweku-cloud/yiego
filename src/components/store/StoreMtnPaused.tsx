@@ -21,7 +21,7 @@ export function StoreMtnBanner() {
         <div className="yg-mtnbar__copy">
           <p className="yg-mtnbar__tag">MTN service update</p>
           <h2>{whatsapp ? "Want to know when MTN is back?" : "MTN orders are paused for now"}</h2>
-          <p>{whatsapp ? `${MTN_PAUSE_SHORT} Follow ${store.store_name} on WhatsApp for the first update when MTN orders open again.` : `${MTN_PAUSE_SHORT} They will open again as soon as MTN is back.`}</p>
+          <p>{whatsapp ? `${MTN_PAUSE_SHORT} Follow ${store.store_name} on WhatsApp for the first update when MTN orders open again.` : MTN_PAUSE_SHORT}</p>
         </div>
         {whatsapp && <a href={whatsapp} target="_blank" rel="noreferrer" className="yg-mtnbar__cta">Get updates on WhatsApp <ArrowUpRight size={17} /></a>}
       </div>

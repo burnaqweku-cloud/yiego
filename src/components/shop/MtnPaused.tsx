@@ -5,11 +5,11 @@ import { useMtnMaintenance } from "@/hooks/useMtnPaused";
 import { WHATSAPP_CHANNEL_URL } from "@/lib/site";
 
 export const MTN_BACK_BY = "1 December 2026";
-/* Current notice wording (28 Dec 2026: MTN network-wide disruption, no known return time). Plain English, no date
-   promised; names no one, so the store versions can reuse it. */
-export const MTN_PAUSE_SHORT = "MTN has a network problem right now, so new MTN orders are paused.";
-export const MTN_PAUSE_LEAD = "MTN is having a network problem across Ghana. It affects every seller, not just us. New MTN orders are paused until MTN fixes it.";
-export const MTN_PAUSE_SAFE = "It is safe and tracked. It will be delivered as soon as MTN is working again.";
+/* Current notice wording (28 Dec 2026, owner: MTN's December data allocation is used up across sellers; MTN orders
+   open again on 1 January 2027). Plain English; names no one, so the store versions can reuse it. */
+export const MTN_PAUSE_SHORT = "MTN data for December has run out, so new MTN orders are paused until 1 January 2027.";
+export const MTN_PAUSE_LEAD = "MTN data for December has been used up. This affects data sellers across Ghana, not just us. New MTN orders are paused and open again on 1 January 2027.";
+export const MTN_PAUSE_SAFE = "It is safe and tracked. It will be delivered as soon as MTN opens again.";
 /** MTN reopens by itself at this moment (midnight Ghana time); a one-off database job unpauses it. */
 export const MTN_BACK_AT = Date.parse("2026-12-01T00:00:00Z");
 
